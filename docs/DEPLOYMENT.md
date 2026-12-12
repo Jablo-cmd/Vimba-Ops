@@ -24,3 +24,10 @@ Supabase project provisioning, SMTP/email, MFA, production DNS, notification pro
 
 ## End-to-end tests
 `npm run e2e` starts Vite with a mocked Supabase backend (no real credentials needed). First run: `npx playwright install chromium`.
+
+## AI copilot and daily briefing
+- Apply `supabase/migrations/20260930120000_ai_copilot_briefings.sql` and deploy the `ai-copilot` edge function (`supabase functions deploy ai-copilot`).
+- Set the secret `ANTHROPIC_API_KEY` on the function (`supabase secrets set ANTHROPIC_API_KEY=...`). Optional: `AI_MODEL` (default `claude-opus-5-5`).
+- Without the key, briefings fall back to a deterministic rules-based summary and the copilot reports that the provider is not configured.
+- Data sent to the provider: aggregate counts, incident titles/severity/site names, compliance subject names and document types, shift/site names, employee numbers (no staff names). Review this against your privacy policy before enabling.
+- Copilot tools are read-only and run with the signed-in user's JWT, so RLS limits what any user can retrieve. Briefings are saved as drafts; only managers can approve or reject.

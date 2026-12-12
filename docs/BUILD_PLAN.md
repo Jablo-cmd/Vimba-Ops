@@ -32,11 +32,11 @@
 - [x] Maintenance/status fields
 
 ## Phase 4 — Intelligence
-- [ ] AI operations copilot
-- [ ] AI daily command-centre briefing
+- [x] AI operations copilot (read-only tool use under the caller's RLS; needs ANTHROPIC_API_KEY)
+- [x] AI daily command-centre briefing (rules fallback without a key)
 - [ ] AI trend/anomaly detection
 - [ ] AI-assisted reports
-- [ ] AI output audit trail and human approval controls
+- [x] AI output audit trail and human approval controls (briefing draft/approve, copilot message log)
 
 ## Phase 5 — Control & reporting
 - [x] Operations dashboards
