@@ -188,6 +188,12 @@ Deno.serve(async (req) => {
   try { body = await req.json(); } catch { return json({ error: "Invalid JSON" }, 400); }
   const client = anthropic();
 
+  if (body.action === "briefing" || body.action === "report") {
+    const since = new Date(Date.now() - 3600_000).toISOString();
+    const { count } = await db.from("ai_briefings").select("id", { count: "exact", head: true }).eq("generated_by", userId).gte("created_at", since);
+    if ((count ?? 0) >= 20) return json({ error: "Generation limit reached (20 per hour). Try again later.", code: "rate_limited" }, 429);
+  }
+
   /* ---------- Daily briefing ---------- */
   if (body.action === "briefing") {
     let snapshot: Snapshot;
