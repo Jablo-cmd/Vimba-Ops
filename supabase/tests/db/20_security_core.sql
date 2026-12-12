@@ -16,6 +16,7 @@ select t.expect('hr cannot grant administrator via RPC','hrA',format($$select pu
 select t.expect('hr cannot grant platform_owner via RPC','hrA',format($$select public.admin_update_profile(%L,'platform_owner')$$,t.uid('guardA')),'err');
 select t.expect('hr cannot modify an administrator','hrA',format($$select public.admin_update_profile(%L,'guard')$$,t.uid('adminA')),'err');
 select t.expect('hr may assign site_supervisor to a guard','hrA',format($$select public.admin_update_profile(%L,'site_supervisor')$$,t.uid('guard2A')),'rows=1');
+select t.expect('hr may restore guard role (site_supervisor -> guard)','hrA',format($$select public.admin_update_profile(%L,'guard')$$,t.uid('guard2A')),'rows=1');
 select t.expect('admin cannot assign platform_owner','adminA',format($$select public.admin_update_profile(%L,'platform_owner')$$,t.uid('guardA')),'err');
 select t.expect('admin cannot assign super_administrator','adminA',format($$select public.admin_update_profile(%L,'super_administrator')$$,t.uid('guardA')),'err');
 select t.expect('admin cannot change own role via RPC','adminA',format($$select public.admin_update_profile(%L,'guard')$$,t.uid('adminA')),'err');
@@ -133,4 +134,4 @@ select t.assert('document bucket is private', (select not public from storage.bu
 select t.assert('RLS enabled on every public table', not exists(select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind='r' and not c.relrowsecurity));
 select t.assert('every SECURITY DEFINER function pins search_path', not exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','private') and p.prosecdef and not exists(select 1 from unnest(coalesce(p.proconfig,'{}')) c where c like 'search_path=%')));
 select t.assert('anon has no table privileges in public', not exists(select 1 from information_schema.role_table_grants where grantee='anon' and table_schema='public'));
-select t.assert('anon cannot execute any public function', not exists(select 1 from information_schema.routine_privileges where grantee='anon' and routine_schema='public') );
+select t.assert('anon cannot execute any public or private function (incl. via PUBLIC)', not exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','private') and has_function_privilege('anon',p.oid,'execute') and not exists(select 1 from pg_depend d where d.objid=p.oid and d.deptype='e')));

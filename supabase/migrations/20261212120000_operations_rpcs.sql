@@ -43,8 +43,7 @@ create or replace function public.platform_create_tenant(p_name text, p_timezone
 returns uuid language plpgsql security definer set search_path='' as $$
 declare tid uuid;
 begin
-  if current_setting('request.jwt.claim.role', true) is distinct from 'service_role' and current_user not in ('postgres','service_role','supabase_admin') then
-    raise exception 'Tenant onboarding requires the service role' using errcode='42501'; end if;
+  if not private.is_trusted_caller() then raise exception 'Tenant onboarding requires the service role' using errcode='42501'; end if;
   if p_name is null or length(btrim(p_name)) not between 2 and 200 then raise exception 'Invalid company name' using errcode='22023'; end if;
   if not exists (select 1 from pg_timezone_names where name=p_timezone) then raise exception 'Unknown timezone' using errcode='22023'; end if;
   insert into public.tenants(name,timezone) values (btrim(p_name),p_timezone) returning id into tid;
@@ -227,18 +226,18 @@ begin
         and now() between s.starts_at - make_interval(mins=>tn.clock_in_early_minutes) and s.ends_at
       order by abs(extract(epoch from (s.starts_at - now()))) limit 1;
   end if;
-  if sh.id is null then reasons := reasons || 'no_assigned_shift';
+  if sh.id is null then reasons := array_append(reasons, 'no_assigned_shift'::text);
   elsif now() < sh.starts_at - make_interval(mins=>tn.clock_in_early_minutes) or now() > sh.ends_at then raise exception 'ATT_OUTSIDE_WINDOW: outside the clock-in window for this shift' using errcode='P0001';
   else
     select * into st from public.sites where id=sh.site_id;
-    if now() > sh.starts_at + make_interval(mins=>tn.late_grace_minutes) then late := ceil(extract(epoch from (now()-sh.starts_at))/60)::int; stat := 'late'; reasons := reasons || 'late_arrival'; end if;
-    if p_lat is null then reasons := reasons || 'no_gps';
-    elsif st.latitude is null or st.longitude is null then reasons := reasons || 'site_not_geolocated';
+    if now() > sh.starts_at + make_interval(mins=>tn.late_grace_minutes) then late := ceil(extract(epoch from (now()-sh.starts_at))/60)::int; stat := 'late'; reasons := array_append(reasons, 'late_arrival'::text); end if;
+    if p_lat is null then reasons := array_append(reasons, 'no_gps'::text);
+    elsif st.latitude is null or st.longitude is null then reasons := array_append(reasons, 'site_not_geolocated'::text);
     else
       dist := private.haversine_m(p_lat,p_lng,st.latitude,st.longitude); radius := coalesce(st.geofence_radius_m, tn.geofence_default_radius_m);
-      if p_accuracy_m is not null and p_accuracy_m > radius then reasons := reasons || 'gps_inaccurate';
+      if p_accuracy_m is not null and p_accuracy_m > radius then reasons := array_append(reasons, 'gps_inaccurate'::text);
       elsif dist <= radius then lvl := 'gps_assisted';
-      else reasons := reasons || 'outside_geofence'; end if;
+      else reasons := array_append(reasons, 'outside_geofence'::text); end if;
     end if;
   end if;
   insert into public.attendance(tenant_id,employee_id,shift_id,attendance_date,clock_in,status,exception_reason,clock_in_lat,clock_in_lng,clock_in_accuracy_m,clock_in_distance_m,verification_level,late_minutes)
@@ -498,20 +497,20 @@ begin
   select * into c from public.patrol_checkpoints where id=p_checkpoint_id and route_id=r.route_id and status='active';
   if not found then raise exception 'Checkpoint does not belong to this patrol route' using errcode='22023'; end if;
   if p_evidence_path is not null and p_evidence_path not like me.tenant_id::text||'/patrols/%' then raise exception 'Evidence must be stored under your tenant patrol folder' using errcode='22023'; end if;
-  if p_observed_at > now() + interval '5 minutes' then reasons := reasons || 'device_clock_ahead'; end if;
+  if p_observed_at > now() + interval '5 minutes' then reasons := array_append(reasons, 'device_clock_ahead'::text); end if;
   if p_method = 'qr' then
-    if c.verification_type <> 'qr' then reasons := reasons || 'method_mismatch';
+    if c.verification_type <> 'qr' then reasons := array_append(reasons, 'method_mismatch'::text);
     elsif p_qr_token is not null and private.sha256hex(p_qr_token) = c.qr_secret_hash then ok := true;
-    else reasons := reasons || 'qr_mismatch'; end if;
+    else reasons := array_append(reasons, 'qr_mismatch'::text); end if;
   elsif p_method = 'gps' then
-    if c.verification_type <> 'gps' then reasons := reasons || 'method_mismatch';
-    elsif p_lat is null or p_lng is null then reasons := reasons || 'no_gps';
+    if c.verification_type <> 'gps' then reasons := array_append(reasons, 'method_mismatch'::text);
+    elsif p_lat is null or p_lng is null then reasons := array_append(reasons, 'no_gps'::text);
     else
       dist := private.haversine_m(p_lat,p_lng,c.latitude,c.longitude);
-      if p_accuracy_m is not null and p_accuracy_m > c.radius_m * 2 then reasons := reasons || 'gps_inaccurate';
-      elsif dist <= c.radius_m then ok := true; else reasons := reasons || 'outside_radius'; end if;
+      if p_accuracy_m is not null and p_accuracy_m > c.radius_m * 2 then reasons := array_append(reasons, 'gps_inaccurate'::text);
+      elsif dist <= c.radius_m then ok := true; else reasons := array_append(reasons, 'outside_radius'::text); end if;
     end if;
-  else reasons := reasons || 'manual_entry_unverified'; end if;
+  else reasons := array_append(reasons, 'manual_entry_unverified'::text); end if;
   insert into public.patrol_checkpoint_events(tenant_id,run_id,checkpoint_id,client_event_id,observed_at,verification_method,verified,latitude,longitude,accuracy_m,distance_m,evidence_path,exception_reason)
   values (me.tenant_id,r.id,c.id,p_client_event_id,p_observed_at,p_method,ok,p_lat,p_lng,p_accuracy_m,round(dist,1),p_evidence_path,nullif(array_to_string(reasons,','),'')) returning * into ev;
   return ev;
@@ -617,7 +616,7 @@ create or replace function public.compliance_generate_expiry_notifications(p_ten
 language plpgsql security definer set search_path='' as $$
 declare me public.profiles; tid uuid; n integer := 0; c integer;
 begin
-  if current_setting('request.jwt.claim.role', true) = 'service_role' or current_user in ('postgres','service_role','supabase_admin') then tid := p_tenant;
+  if private.is_trusted_caller() then tid := p_tenant;
   else me := private.caller();
     if me.role::text not in ('platform_owner','super_administrator','administrator','compliance') or me.tenant_id is null then raise exception 'Not authorised' using errcode='42501'; end if;
     tid := me.tenant_id; end if;
@@ -675,8 +674,10 @@ where sa.assignment_status='assigned';
 create or replace view public.v_patrol_checkpoint_status with (security_invoker=true) as
 select r.tenant_id, r.id as run_id, c.id as checkpoint_id, c.sequence_no, c.name as checkpoint_name, c.mandatory, e.received_at as verified_at,
   case when e.id is not null then 'verified'
+       when r.status in ('completed','completed_with_exceptions','abandoned') then 'missed'
        when exists (select 1 from public.patrol_checkpoint_events x where x.run_id=r.id and x.checkpoint_id=c.id) then 'unverified_attempt'
-       when r.status in ('completed','completed_with_exceptions','abandoned') then 'missed' else 'pending' end as state,
+       else 'pending' end as state,
+  exists (select 1 from public.patrol_checkpoint_events x where x.run_id=r.id and x.checkpoint_id=c.id) as attempted,
   (e.id is not null and c.expected_offset_minutes is not null and r.started_at is not null and e.received_at > r.started_at + make_interval(mins=>c.expected_offset_minutes+c.grace_minutes)) as late
 from public.patrol_runs r join public.patrol_checkpoints c on c.route_id=r.route_id and c.status='active'
 left join lateral (select x.id, x.received_at from public.patrol_checkpoint_events x where x.run_id=r.id and x.checkpoint_id=c.id and x.verified order by x.received_at limit 1) e on true;
@@ -699,7 +700,7 @@ select t.id as tenant_id, t.name as tenant_name,
  (select count(*) from public.v_attendance_reconciliation r where r.tenant_id=t.id and r.state in ('late','missing','absent_recorded')
      and r.starts_at >= (date_trunc('day', now() at time zone t.timezone) at time zone t.timezone))::bigint as attendance_exceptions,
  (select count(*) from public.patrol_runs p where p.tenant_id=t.id and p.status in ('completed','completed_with_exceptions') and p.completed_at >= now()-interval '24 hours')::bigint as patrols_completed_24h
-from public.tenants t where t.id=(select private.current_tenant_id()) or (select private.is_platform());
+from public.tenants t where (t.id=(select private.current_tenant_id()) and (select private.is_internal())) or (select private.is_platform());
 
 grant select on public.v_compliance_status, public.v_compliance_gaps, public.v_shift_coverage, public.v_employee_weekly_hours, public.v_attendance_reconciliation,
   public.v_patrol_checkpoint_status, public.v_incident_sla, public.v_operational_analytics to authenticated;
@@ -712,3 +713,14 @@ do $$ declare r record; begin
 end $$;
 alter default privileges in schema public revoke execute on functions from public;
 alter default privileges in schema private revoke execute on functions from public;
+
+-- private schema: nothing is executable by anon/PUBLIC; authenticated may execute only the helpers RLS policies and RPCs call.
+do $$ declare r record; begin
+  for r in select p.oid::regprocedure as sig, p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='private' loop
+    execute format('revoke all on function %s from public, anon', r.sig);
+    if r.proname in ('audit_row_change','enforce_same_tenant','forbid_tenant_change','forbid_mutation','audit_log_immutable','employee_history','leave_review',
+                     'incident_before_insert','incident_after_insert','next_counter','notify_roles','notify_employee') then
+      execute format('revoke all on function %s from authenticated', r.sig);
+    end if;
+  end loop;
+end $$;

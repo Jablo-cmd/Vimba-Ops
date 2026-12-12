@@ -21,6 +21,16 @@ revoke all on function private.is_platform() from public, anon;
 grant execute on function private.has_any_role(text[]) to authenticated;
 grant execute on function private.is_platform() to authenticated;
 
+-- Trusted-caller test for privileged definer functions. current_user cannot be used inside SECURITY DEFINER code
+-- (it is the function owner), so rely on the verified JWT role claim, or a direct superuser session with no claim at all.
+create or replace function private.is_trusted_caller() returns boolean language sql stable set search_path='' as $$
+  with c as (select coalesce(nullif(current_setting('request.jwt.claim.role', true),''), (nullif(current_setting('request.jwt.claims', true),'')::jsonb)->>'role') as r)
+  select coalesce((select r from c) = 'service_role', false)
+      or ((select r from c) is null and session_user in ('postgres','supabase_admin'))
+$$;
+revoke all on function private.is_trusted_caller() from public, anon;
+grant execute on function private.is_trusted_caller() to authenticated, service_role;
+
 -- ---------------------------------------------------------------- 1. profiles
 -- Direct API writers (anon/authenticated) may change nothing on profiles except their own display name.
 revoke insert, update, delete on public.profiles from authenticated, anon;
@@ -128,8 +138,7 @@ create or replace function public.platform_provision_profile(
 returns public.profiles language plpgsql security definer set search_path='' as $$
 declare res public.profiles;
 begin
-  if current_setting('request.jwt.claim.role', true) is distinct from 'service_role' and current_user not in ('postgres','service_role','supabase_admin') then
-    raise exception 'Provisioning requires the service role' using errcode='42501'; end if;
+  if not private.is_trusted_caller() then raise exception 'Provisioning requires the service role' using errcode='42501'; end if;
   if p_status not in ('active','inactive','pending','suspended','archived') then raise exception 'Invalid status' using errcode='22023'; end if;
   perform 1 from public.profiles where user_id=p_user_id for update;
   if not found then raise exception 'Profile does not exist' using errcode='P0002'; end if;
