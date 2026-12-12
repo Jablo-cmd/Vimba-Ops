@@ -8,3 +8,24 @@ export const navigationAccess: Record<string,Role[]> = {
 "/platform/digital-twin":["platform_owner","super_administrator","administrator","operations_manager","area_manager","site_supervisor"],"/platform/workforce-intelligence":["platform_owner","super_administrator","administrator","operations_manager","area_manager","site_supervisor","hr","finance"],"/platform/intelligent-rostering":["platform_owner","super_administrator","administrator","operations_manager","area_manager","site_supervisor","hr"],"/platform/case-management":["platform_owner","super_administrator","administrator","operations_manager","area_manager","site_supervisor","compliance"],"/platform/sop-workflows":["platform_owner","super_administrator","administrator","operations_manager","area_manager","site_supervisor","compliance"],"/platform/financial-intelligence":["platform_owner","super_administrator","administrator","operations_manager","finance"],"/platform/audit-security":["platform_owner","super_administrator","administrator","compliance"],"/platform/automated-reporting":["platform_owner","super_administrator","administrator","operations_manager","area_manager","site_supervisor","hr","finance","compliance"],"/platform/integrations":["platform_owner","super_administrator","administrator"],"/platform/api":["platform_owner","super_administrator","administrator"],"/platform/marketplace":["platform_owner","super_administrator","administrator"],"/platform/benchmarking":["platform_owner","super_administrator","administrator","operations_manager","area_manager"]};
 export function canAccess(role:Role|null|undefined,allowed:Role[]){return !!role&&allowed.includes(role);}
 export function canAccessPath(role:Role|null|undefined,path:string){return canAccess(role,navigationAccess[path]??[]);}
+
+/** UX-only capability map. It mirrors, but never replaces, the database policies and RPC checks. */
+const MGMT:Role[]=["platform_owner","super_administrator","administrator","operations_manager","area_manager"];
+const SUPERVISION:Role[]=[...MGMT,"site_supervisor"];
+export const capabilities={
+  manageStructure:MGMT,
+  manageEmployees:[...MGMT,"hr"] as Role[],
+  viewHrDetail:["platform_owner","super_administrator","administrator","hr"] as Role[],
+  offboard:["platform_owner","super_administrator","administrator","hr"] as Role[],
+  roster:SUPERVISION,
+  reviewAttendance:SUPERVISION,
+  managePatrols:SUPERVISION,
+  reviewIncidents:SUPERVISION,
+  closeIncidents:MGMT,
+  reportIncident:[...SUPERVISION,"guard"] as Role[],
+  manageRequirements:["platform_owner","super_administrator","administrator","compliance"] as Role[],
+  verifyCompliance:["platform_owner","super_administrator","administrator","compliance"] as Role[],
+  recordCompliance:["platform_owner","super_administrator","administrator","operations_manager","hr","compliance"] as Role[],
+  guardWorkflows:["guard"] as Role[],
+} as const;
+export function can(role:Role|null|undefined,cap:keyof typeof capabilities){return canAccess(role,capabilities[cap])}
