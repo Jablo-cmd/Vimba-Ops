@@ -200,3 +200,11 @@ begin
   get diagnostics n = row_count; return n;
 end$$;
 revoke all on function private.purge_old_client_errors(integer) from public,anon,authenticated;
+
+/* Final sweep: tables created above inherit Supabase default grants, so revoke again and stop future re-grants. */
+revoke all on all tables in schema public from anon;
+revoke all on all sequences in schema public from anon;
+revoke all on all functions in schema public from anon;
+alter default privileges in schema public revoke all on tables from anon;
+alter default privileges in schema public revoke all on sequences from anon;
+alter default privileges in schema public revoke all on functions from anon;
