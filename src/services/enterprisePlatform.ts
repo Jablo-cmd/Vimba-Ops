@@ -32,7 +32,7 @@ export const IMPLEMENTATION_STATUS:Record<PlatformModule,{status:ImplementationS
   "case-management":{status:"planned",summary:"Incident history and the Occurrence Book exist on the Incidents page. A separate case workflow does not exist."},
   "sop-workflows":{status:"planned",summary:"Not implemented."},
   "financial-intelligence":{status:"planned",summary:"Not implemented. No cost, rate or margin data is stored."},
-  "audit-security":{status:"counts",summary:"An append-only audit log exists in the database. There is no audit viewer in the app yet."},
+  "audit-security":{status:"counts",summary:"An append-only audit log is recorded in the database and can be read on the Audit log page. No anomaly detection or posture scoring exists."},
   "automated-reporting":{status:"planned",summary:"Reports are generated on demand from the Reports page. There is no scheduler or email delivery."},
   "integrations":{status:"planned",summary:"Not implemented."},
   "api-platform":{status:"planned",summary:"Not implemented."},

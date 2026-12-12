@@ -28,5 +28,5 @@ Groups: MGMT = platform_owner, super_administrator, administrator, operations_ma
 - Tenant creation, tenant reassignment and platform roles: `platform_create_tenant()` / `platform_provision_profile()` — service_role only (JWT claim checked inside the definer function).
 
 ## Known gaps
-- No UI exists yet for `admin_update_profile`; user administration is by SQL or a trusted server-side process.
+- Users & roles page (`/users`, administrator/HR and above) calls `admin_update_profile`. New sign-ups have no tenant, so they are invisible to tenant admins until a platform operator attaches them with `platform_provision_profile` (service role).
 - Client-portal analytics beyond the listed tables are intentionally not exposed.

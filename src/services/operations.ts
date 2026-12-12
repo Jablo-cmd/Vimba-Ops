@@ -66,7 +66,6 @@ export const offboardEmployee=(id:string,date:string,reason:string)=>rpc("employ
 export async function listNextOfKin(employeeId:string){return ok(await db().from("employee_next_of_kin").select("id,full_name,relationship,phone").eq("employee_id",employeeId))??[]}
 export async function addNextOfKin(employeeId:string,v:{full_name:string;relationship:string;phone:string}){ok(await db().from("employee_next_of_kin").insert({...v,employee_id:employeeId,tenant_id:await tenantId()}).select("id").single())}
 export async function listEmploymentHistory(employeeId:string){return ok(await db().from("employment_history").select("id,event_type,effective_date,details,created_at").eq("employee_id",employeeId).order("created_at",{ascending:false}))??[]}
-export const adminUpdateProfile=(userId:string,v:{role?:string;status?:string})=>rpc("admin_update_profile",{p_user_id:userId,p_role:v.role??null,p_status:v.status??null});
 export async function listProfiles(){return fetchAll((a,b)=>db().from("profiles").select("user_id,full_name,role,status,employee_id,client_id").order("full_name").range(a,b))}
 
 // ------------------------------------------------------------------ module 3: rostering
@@ -211,3 +210,11 @@ export async function getAnalytics():Promise<Analytics|null>{const r=ok(await db
 export interface TenantSettings{id:string;name:string;timezone:string;min_rest_hours:number;late_grace_minutes:number;weekly_overtime_threshold_hours:number;compliance_warning_days:number;geofence_default_radius_m:number}
 export async function tenantSettings(){const t=await tenantId();return ok<TenantSettings>(await db().from("tenants").select("id,name,timezone,min_rest_hours,late_grace_minutes,weekly_overtime_threshold_hours,compliance_warning_days,geofence_default_radius_m").eq("id",t).single())}
 export async function incidentSla(){return fetchAll((a,b)=>db().from("v_incident_sla").select("*").range(a,b))}
+
+// ------------------------------------------------------------------ user administration / audit
+export interface UserRow{user_id:string;full_name:string;role:string;status:string;employee_id:string|null;client_id:string|null}
+export async function listUsers(){return fetchAll<UserRow>((a,b)=>db().from("profiles").select("user_id,full_name,role,status,employee_id,client_id").order("full_name").range(a,b))}
+export const adminUpdateProfile=(userId:string,v:{role?:string;status?:string;employeeId?:string|null;clientId?:string|null})=>
+  rpc("admin_update_profile",{p_user_id:userId,p_role:v.role??null,p_status:v.status??null,p_employee_id:v.employeeId??null,p_client_id:v.clientId??null,p_set_employee:v.employeeId!==undefined,p_set_client:v.clientId!==undefined});
+export interface AuditRow{id:string;created_at:string;actor_user_id:string|null;actor_role:string|null;action:string;entity_type:string|null;entity_id:string|null}
+export async function listAudit(limit=200){return ok<AuditRow[]>(await db().from("audit_log").select("id,created_at,actor_user_id,actor_role,action,entity_type,entity_id").order("created_at",{ascending:false}).limit(limit))}

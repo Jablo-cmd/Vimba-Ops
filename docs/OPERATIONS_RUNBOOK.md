@@ -10,7 +10,7 @@
 7. Set monitoring/alerting (Supabase logs, uptime check on the site), and an error-tracking provider if wanted — none is wired in.
 
 ## Daily/regular
-- Compliance expiry alerts are generated on demand (button) or by a scheduled call to `compliance_generate_expiry_notifications()` with service role — **no scheduler is configured** (use pg_cron or an external cron).
+- Compliance expiry alerts: migration `20261213100000_scheduled_jobs.sql` schedules a daily 04:15 UTC pg_cron job **if pg_cron is enabled**; otherwise use the button or an external cron calling `compliance_generate_expiry_notifications()` with the service role. Verify the job exists after migrating (`select * from cron.job`).
 - Verify Occurrence Book integrity per site after any incident of concern (`ob_verify_chain`).
 
 ## Backup & restore
@@ -20,7 +20,6 @@ Supabase PITR (paid) or nightly `pg_dump`; storage objects are backed up separat
 Frontend: redeploy previous build. Database: no down-migrations — restore from backup. Edge function: redeploy the previous version.
 
 ## Known operational limits
-- Guard QR scanning is by typed/pasted code; there is no in-app camera scanner.
+- Camera QR scanning uses the browser BarcodeDetector API (Chromium/Android; not Safari/Firefox at time of writing); typed entry is the fallback. Untested on real devices.
 - Offline queue is per-device localStorage; clearing browser data loses unsent scans.
 - PDF output is browser Print → Save as PDF; no server-side PDF or scheduled delivery.
-- No user-administration UI for role changes (RPC exists).

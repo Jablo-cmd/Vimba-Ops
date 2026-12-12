@@ -5,6 +5,7 @@ import {AsyncBoundary,Badge,DataTable,Field,Form,Modal,Notice,PageHeader,Section
 import {useLookups} from "../components/lookups";
 import {can} from "../lib/roles";
 import type {Profile} from "../types";
+import QrScanner,{qrCameraSupported} from "../components/QrScanner";
 import {ScanQueue,type StorageLike} from "../lib/offlineQueue";
 import {firstError,optionalCoordinate,requiredText} from "../lib/validation";
 import {assignPatrol,buildScan,completePatrol,getPosition,listCheckpointStates,listCheckpoints,listEmployees,listRoutes,listRuns,listSites,reviewPatrol,saveCheckpoint,saveRoute,sendScan,setCheckpointQr,startPatrol,uploadDocument,type PatrolRun} from "../services/operations";
@@ -78,12 +79,12 @@ function GuardPanel({runs,routeName,onChanged}:{runs:PatrolRun[];routeName:(id:s
       {active&&<><AsyncBoundary state={cps} isEmpty={d=>d.length===0}>{d=><ul className="space-y-2">{d.filter(c=>c.status==="active").map(c=><CheckpointRow key={c.id} cp={c} busy={busy} onScan={scan}/>)}</ul>}</AsyncBoundary><div className="flex justify-end gap-2"><Button onClick={()=>setActive(null)} className="bg-white !text-slate-800 ring-1 ring-slate-200">Back</Button><Button onClick={()=>void finish()} disabled={busy||!online}>Complete patrol</Button></div></>}</div></Section>;
 }
 function CheckpointRow({cp,busy,onScan}:{cp:Awaited<ReturnType<typeof listCheckpoints>>[number];busy:boolean;onScan:(id:string,m:"gps"|"qr",token?:string,file?:File|null)=>Promise<void>}){
-  const[token,setToken]=useState("");const[file,setFile]=useState<File|null>(null);
+  const[token,setToken]=useState("");const[file,setFile]=useState<File|null>(null);const[cam,setCam]=useState(false);
   return <li className="rounded-xl border border-slate-200 p-3"><div className="flex items-center justify-between gap-2"><p className="font-semibold">{cp.sequence_no}. {cp.name} <Badge>{cp.verification_type.toUpperCase()}</Badge></p></div>
     <div className="mt-2 flex flex-wrap items-center gap-2">{cp.verification_type==="gps"?<Button disabled={busy} onClick={()=>void onScan(cp.id,"gps",undefined,file)}><MapPin size={16}/>Record at checkpoint</Button>
-      :<><Input aria-label="QR token" className="max-w-xs" placeholder="Scan or enter QR code" value={token} onChange={e=>setToken(e.target.value)}/><Button disabled={busy||token.length<16} onClick={()=>void onScan(cp.id,"qr",token,file)}><QrCode size={16}/>Verify</Button></>}
+      :<><Input aria-label="QR token" className="max-w-xs" placeholder="Scan or enter QR code" value={token} onChange={e=>setToken(e.target.value)}/><Button disabled={busy||token.length<16} onClick={()=>void onScan(cp.id,"qr",token,file)}><QrCode size={16}/>Verify</Button>{qrCameraSupported()&&<Button disabled={busy} className="bg-white !text-slate-800 ring-1 ring-slate-200" onClick={()=>setCam(true)}><Camera size={16}/>Scan</Button>}</>}
       <label className="inline-flex cursor-pointer items-center gap-1 text-xs text-slate-500"><Camera size={14}/>Photo<input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="sr-only" onChange={e=>setFile(e.target.files?.[0]??null)}/>{file&&<span className="ml-1 text-emerald-700">attached</span>}</label></div>
-    {cp.verification_type==="qr"&&<p className="mt-1 text-xs text-slate-400">Camera QR scanning is not built in; paste or type the code printed at the checkpoint.</p>}</li>;
+    {cam&&<QrScanner onClose={()=>setCam(false)} onCode={c=>{setCam(false);setToken(c);void onScan(cp.id,"qr",c,file)}}/>}{cp.verification_type==="qr"&&!qrCameraSupported()&&<p className="mt-1 text-xs text-slate-400">This browser cannot scan QR codes; type or paste the code printed at the checkpoint.</p>}</li>;
 }
 
 function RouteForm({onClose,onDone}:{onClose:()=>void;onDone:()=>Promise<void>}){
