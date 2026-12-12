@@ -17,3 +17,10 @@ GitHub Actions runs install, typecheck, lint, tests and production build. The ve
 
 ## External configuration
 Supabase project provisioning, SMTP/email, MFA, production DNS, notification providers and initial administrator provisioning require credentials or business decisions outside the repository.
+## Applying the latest migration and demo data
+- Apply `supabase/migrations/20260930090000_notification_workflows.sql` (notification triggers) with `supabase db push` or the dashboard SQL editor. It has not yet been run against a live project.
+- For presentations only, run `supabase/demo-seed.sql` against a non-production project, then link your admin profile to the demo tenant (instructions in the file header).
+- Email/SMS/push delivery reads from `public.notifications`; connect a provider with its own credentials outside the browser.
+
+## End-to-end tests
+`npm run e2e` starts Vite with a mocked Supabase backend (no real credentials needed). First run: `npx playwright install chromium`.

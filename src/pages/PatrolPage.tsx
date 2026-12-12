@@ -1,1 +1,33 @@
-import {useCallback,useEffect,useState} from "react";import {MapPinned,Radio} from "lucide-react";import {listRows} from "../services/api";import {Card,Empty,Spinner} from "../components/ui";import ErrorState from "../components/ErrorState";export default function PatrolPage(){const[routes,setRoutes]=useState<Record<string,unknown>[]>([]);const[error,setError]=useState("");const[loading,setLoading]=useState(true);const load=useCallback(async()=>{setLoading(true);setError("");try{setRoutes(await listRows("patrol_routes"))}catch{setError("Unable to load patrol routes.")}finally{setLoading(false)}},[]);useEffect(()=>{void load()},[load]);return <div className="space-y-6"><div><p className="text-sm font-semibold text-cyan-700">Field assurance</p><h2 className="text-3xl font-bold">Patrols & Guard Tours</h2></div><Card className="p-5"><div className="flex gap-3"><MapPinned className="text-cyan-700"/><div><h3 className="font-bold">Checkpoint architecture</h3><p className="mt-1 text-sm text-slate-500">GPS, QR and NFC evidence can be recorded without treating a client device as an authorization source.</p></div></div></Card><Card>{error?<ErrorState message={error} onRetry={()=>void load()}/>:loading?<div className="grid min-h-48 place-items-center"><Spinner/></div>:routes.length===0?<Empty title="No patrol routes" description="Configure routes and checkpoints per site to activate monitoring."/>:<div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="bg-slate-50 text-xs uppercase"><tr>{["route","site","status"].map(x=><th key={x} className="px-5 py-3">{x}</th>)}</tr></thead><tbody className="divide-y">{routes.map(r=><tr key={String(r.id)}><td className="px-5 py-4 font-medium">{String(r.name)}</td><td className="px-5 py-4">{String(r.site_id)}</td><td className="px-5 py-4">{String(r.status)}</td></tr>)}</tbody></table></div>}</Card><Card className="p-5"><div className="flex gap-3"><Radio className="text-slate-500"/><div><h3 className="font-bold">Operational-only scope</h3><p className="mt-1 text-sm text-slate-500">No weapons or armed-response functionality is included.</p></div></div></Card></div>}
+import {useCallback,useEffect,useState} from "react";
+import {Play,CheckCircle2} from "lucide-react";
+import ResourceManager from "../components/ResourceManager";
+import {Card,Empty,Spinner} from "../components/ui";
+import ErrorState from "../components/ErrorState";
+import {lookupOptions,type LookupOption,type Row} from "../services/crud";
+import {completePatrol,listPatrolRuns,startPatrol} from "../services/workflows";
+import {formatDateTime} from "../lib/date";
+import {resourceConfigs} from "./resources";
+import type {Profile} from "../types";
+
+export default function PatrolPage({profile}:{profile:Profile}){
+  const[runs,setRuns]=useState<Row[]>([]);const[routes,setRoutes]=useState<LookupOption[]>([]);const[people,setPeople]=useState<LookupOption[]>([]);
+  const[error,setError]=useState("");const[loading,setLoading]=useState(true);const[tick,setTick]=useState(0);
+  const load=useCallback(async()=>{
+    setLoading(true);setError("");
+    try{const[r,rt,p]=await Promise.all([listPatrolRuns(),lookupOptions("patrol_routes","name"),lookupOptions("employees","full_name").catch(()=>[] as LookupOption[])]);setRuns(r);setRoutes(rt);setPeople(p)}
+    catch{setError("Unable to load patrol runs.")}finally{setLoading(false)}
+  },[]);
+  useEffect(()=>{void load()},[load,tick]);
+  async function act(fn:()=>Promise<void>){setError("");try{await fn();setTick(t=>t+1)}catch{setError("Unable to update the patrol. Is your account linked to an employee record?")}}
+  const name=(l:LookupOption[],v:unknown)=>l.find(o=>o.value===v)?.label??"—";
+  const cfg={...resourceConfigs.patrol_routes,extraActions:(r:Row)=><button type="button" aria-label="Start patrol" onClick={()=>void act(()=>startPatrol(String(r.id)))} className="grid size-8 place-items-center rounded-lg border text-cyan-700"><Play size={14}/></button>};
+  return <div className="space-y-8">
+    <ResourceManager config={cfg} role={profile.role}/>
+    <Card><div className="border-b border-slate-100 p-5"><h3 className="font-bold">Patrol runs</h3><p className="text-xs text-slate-500">Start a run from a route above; complete it when the tour is finished.</p></div>
+      {error?<ErrorState message={error} onRetry={()=>setTick(t=>t+1)}/>:loading?<div className="grid min-h-32 place-items-center"><Spinner/></div>:runs.length===0?<Empty title="No patrol runs" description="Start a patrol from a route to record it here."/>:
+      <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="bg-slate-50 text-xs uppercase"><tr>{["route","guard","started","completed","status",""].map(x=><th key={x} className="px-5 py-3">{x}</th>)}</tr></thead>
+        <tbody className="divide-y">{runs.map(r=><tr key={String(r.id)}><td className="px-5 py-4 font-medium">{name(routes,r.route_id)}</td><td className="px-5 py-4">{name(people,r.employee_id)}</td><td className="px-5 py-4">{formatDateTime(r.started_at)}</td><td className="px-5 py-4">{formatDateTime(r.completed_at)}</td><td className="px-5 py-4">{String(r.status)}</td>
+          <td className="px-5 py-4">{r.status==="in_progress"&&<button type="button" aria-label="Complete patrol" onClick={()=>void act(()=>completePatrol(String(r.id)))} className="grid size-8 place-items-center rounded-lg border text-emerald-600"><CheckCircle2 size={14}/></button>}</td></tr>)}</tbody></table></div>}
+    </Card>
+  </div>;
+}

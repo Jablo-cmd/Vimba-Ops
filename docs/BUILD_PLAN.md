@@ -43,13 +43,13 @@
 - [x] Compliance exceptions
 - [x] Reporting workspace foundation
 - [x] Audit explorer data model
-- [ ] Notification delivery providers
-- [ ] Export jobs
+- [x] In-app notifications (DB triggers + bell/inbox); external email/SMS/push providers need credentials
+- [x] CSV export on every list (formula-injection safe)
 
 ## Phase 6 — Production hardening
 - [x] Unit tests
 - [x] RLS regression plan
-- [ ] E2E test suite and browser harness
+- [x] E2E test suite and browser harness (Playwright, mocked Supabase)
 - [x] CI gates
 - [ ] Remote database verification
 - [ ] Storage policy verification
@@ -59,3 +59,11 @@
 - [ ] Final security review
 
 Production certification requires successful CI plus verification against a real Supabase project and production authentication/storage configuration.
+## Phase 7 — Operational UI (added)
+- [x] Create / edit / delete for clients, sites, posts, workforce, inventory, compliance, reports, patrol routes, shifts, leave types
+- [x] Roster guard assignment with database overlap protection
+- [x] Leave approval workflow and leave-type selector
+- [x] Patrol run start / complete
+- [x] Incident status workflow, attendance clock-out
+- [x] Notification inbox with unread badge
+- [x] Demo seed data (`supabase/demo-seed.sql`)
