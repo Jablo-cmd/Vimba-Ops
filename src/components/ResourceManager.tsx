@@ -14,7 +14,7 @@ export type Column={key:string;label:string;kind?:"date"|"datetime"|"badge";look
 export type ResourceConfig={
   eyebrow:string;title:string;description:string;table:string;select:string;
   orderBy?:string;columns:Column[];fields:Field[];
-  writeRoles:readonly Role[];deleteRoles?:readonly Role[];
+  writeRoles:readonly Role[];deleteRoles?:readonly Role[];allowCreate?:boolean;allowDelete?:boolean;
   extraActions?:(row:Row,reload:()=>Promise<void>)=>ReactNode;
 };
 
@@ -29,7 +29,8 @@ const badgeTone=(v:string)=>/active|valid|completed|approved|resolved|closed|on_
 export default function ResourceManager({config,role}:{config:ResourceConfig;role:Role}){
   const c=config;
   const canWrite=c.writeRoles.includes(role);
-  const canDelete=(c.deleteRoles??["platform_owner","super_administrator","administrator"]).includes(role);
+  const canDelete=c.allowDelete!==false&&(c.deleteRoles??["platform_owner","super_administrator","administrator"]).includes(role);
+  const canCreate=canWrite&&c.allowCreate!==false;
   const[rows,setRows]=useState<Row[]>([]);
   const[lookups,setLookups]=useState<Record<string,LookupOption[]>>({});
   const[loading,setLoading]=useState(true);
@@ -108,7 +109,7 @@ export default function ResourceManager({config,role}:{config:ResourceConfig;rol
       <div className="flex flex-wrap gap-2">
         <Button onClick={()=>void load()} disabled={loading} className="bg-white text-slate-800 ring-1 ring-slate-200" aria-label="Refresh"><RefreshCw size={16}/>Refresh</Button>
         <Button onClick={exportCsv} disabled={loading||filtered.length===0} className="bg-white text-slate-800 ring-1 ring-slate-200"><Download size={16}/>Export CSV</Button>
-        {canWrite&&<Button onClick={openNew}><Plus size={16}/>Add</Button>}
+        {canCreate&&<Button onClick={openNew}><Plus size={16}/>Add</Button>}
       </div>
     </div>
 
@@ -126,7 +127,7 @@ export default function ResourceManager({config,role}:{config:ResourceConfig;rol
 
     <Card>
       <div className="flex items-center gap-2 border-b border-slate-100 p-4"><Search size={16} className="text-slate-400"/><input aria-label="Search" placeholder="Search…" value={query} onChange={e=>setQuery(e.target.value)} className="w-full bg-transparent text-sm outline-none"/><span className="shrink-0 text-xs text-slate-400">{filtered.length} of {rows.length}</span></div>
-      {error?<ErrorState message={error} onRetry={()=>void load()}/>:loading?<div className="grid min-h-56 place-items-center"><Spinner/></div>:filtered.length===0?<Empty title={rows.length?"No matches":"No records yet"} description={rows.length?"Try a different search.":canWrite?"Use Add to create the first record.":"Records appear here once created."}/>
+      {error?<ErrorState message={error} onRetry={()=>void load()}/>:loading?<div className="grid min-h-56 place-items-center"><Spinner/></div>:filtered.length===0?<Empty title={rows.length?"No matches":"No records yet"} description={rows.length?"Try a different search.":canCreate?"Use Add to create the first record.":"Records appear here once created."}/>
       :<div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="bg-slate-50 text-xs uppercase"><tr>{c.columns.map(col=><th key={col.key} className="px-5 py-3">{col.label}</th>)}{(canWrite||c.extraActions)&&<th className="px-5 py-3 text-right">Actions</th>}</tr></thead>
         <tbody className="divide-y">{filtered.map(r=><tr key={String(r.id)}>{c.columns.map((col,i)=><td key={col.key} className={"px-5 py-4 "+(i===0?"font-medium":"")}>{display(col,r)}</td>)}
           {(canWrite||c.extraActions)&&<td className="px-5 py-4"><div className="flex justify-end gap-1">{c.extraActions?.(r,load)}{canWrite&&<button type="button" aria-label="Edit" onClick={()=>openEdit(r)} className="grid size-8 place-items-center rounded-lg border"><Pencil size={14}/></button>}{canDelete&&<button type="button" aria-label="Delete" onClick={()=>void remove(r)} className="grid size-8 place-items-center rounded-lg border text-rose-600"><Trash2 size={14}/></button>}</div></td>}

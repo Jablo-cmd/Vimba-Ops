@@ -1,9 +1,11 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import Anthropic from "npm:@anthropic-ai/sdk";
+import Anthropic from "npm:@anthropic-ai/sdk@1.20.0";
 import {
-  BRIEFING_SYSTEM_PROMPT, COPILOT_SYSTEM_PROMPT, parseChatInput, pressureScore, ruleBasedBriefing, type Snapshot,
+  BRIEFING_SYSTEM_PROMPT, COPILOT_SYSTEM_PROMPT, REPORT_SYSTEM_PROMPT, parseChatInput, parseReportInput, pressureScore,
+  ruleBasedBriefing, ruleBasedReport, type ReportData, type Snapshot,
 } from "../_shared/briefing.ts";
+import { bucketDaily, detectAnomaly, type Anomaly } from "../_shared/anomaly.ts";
 
 const INTERNAL_ROLES = new Set(["platform_owner","super_administrator","administrator","operations_manager","area_manager","site_supervisor","hr","finance","compliance"]);
 const MODEL = Deno.env.get("AI_MODEL") ?? "claude-opus-5-5";
@@ -68,14 +70,63 @@ async function buildSnapshot(db: Db): Promise<Snapshot> {
   };
 }
 
+
+async function buildReportData(db: Db, reportType: ReportData["reportType"], days: number): Promise<ReportData> {
+  const end = new Date(); const start = new Date(end.getTime() - days * 86400_000);
+  const s = start.toISOString(); const sDate = s.slice(0, 10);
+  const [sites, incidents, attendance, compliance, patrols, shifts, leave] = await Promise.all([
+    db.from("sites").select("id,name").limit(500),
+    db.from("incidents").select("title,severity,status,site_id,occurred_at").gte("occurred_at", s).order("occurred_at", { ascending: false }).limit(500),
+    db.from("attendance").select("status").gte("attendance_date", sDate).limit(5000),
+    db.from("compliance_items").select("subject_name,document_type,status,expiry_date").in("status", ["expired", "expiring"]).order("expiry_date").limit(50),
+    db.from("patrol_runs").select("status").gte("created_at", s).limit(5000),
+    db.from("shifts").select("required_staff,shift_assignments(count)").gte("starts_at", s).lte("starts_at", end.toISOString()).neq("status", "cancelled").limit(2000),
+    db.from("leave_requests").select("status").gte("created_at", s).limit(2000),
+  ]);
+  if ([sites, incidents, attendance, compliance, patrols, shifts, leave].some((x) => x.error)) throw new Error("Unable to collect operational data");
+  const siteName = new Map<string, string>((sites.data ?? []).map((x: { id: string; name: string }) => [x.id, x.name]));
+  const tally = (rows: { [k: string]: string }[], key: string) => rows.reduce((m: Record<string, number>, r) => { m[r[key]] = (m[r[key]] ?? 0) + 1; return m; }, {});
+  const inc = incidents.data ?? []; const att = attendance.data ?? []; const pat = patrols.data ?? []; const lv = leave.data ?? [];
+  const rank: Record<string, number> = { critical: 4, high: 3, medium: 2, low: 1 };
+  return {
+    reportType, periodStart: sDate, periodEnd: end.toISOString().slice(0, 10), days,
+    incidents: {
+      total: inc.length, bySeverity: tally(inc, "severity"), byStatus: tally(inc, "status"),
+      top: [...inc].sort((a: { severity: string }, b: { severity: string }) => (rank[b.severity] ?? 0) - (rank[a.severity] ?? 0)).slice(0, 15)
+        .map((i: { title: string; severity: string; status: string; site_id: string | null; occurred_at: string }) => ({ title: i.title, severity: i.severity, status: i.status, site: i.site_id ? siteName.get(i.site_id) : undefined, occurredAt: i.occurred_at })),
+    },
+    attendance: { records: att.length, late: att.filter((a: { status: string }) => a.status === "late").length, absent: att.filter((a: { status: string }) => a.status === "absent").length, completed: att.filter((a: { status: string }) => a.status === "completed").length },
+    compliance: { exceptions: (compliance.data ?? []).slice(0, 25).map((c: { subject_name: string; document_type: string; status: string; expiry_date: string | null }) => ({ subject: c.subject_name, document: c.document_type, status: c.status, expiry: c.expiry_date })) },
+    patrols: { completed: pat.filter((p: { status: string }) => p.status === "completed").length, inProgress: pat.filter((p: { status: string }) => p.status === "in_progress").length },
+    shifts: { total: (shifts.data ?? []).length, uncovered: (shifts.data ?? []).filter((x: { required_staff: number; shift_assignments: { count: number }[] }) => (x.shift_assignments?.[0]?.count ?? 0) < x.required_staff).length },
+    leave: { pending: lv.filter((l: { status: string }) => l.status === "pending").length, approved: lv.filter((l: { status: string }) => l.status === "approved").length, rejected: lv.filter((l: { status: string }) => l.status === "rejected").length },
+  };
+}
+
+async function detectAnomalies(db: Db): Promise<{ anomalies: Anomaly[]; windowDays: number }> {
+  const windowDays = 42; const since = new Date(Date.now() - windowDays * 86400_000).toISOString();
+  const [incidents, attendance, patrols] = await Promise.all([
+    db.from("incidents").select("occurred_at").gte("occurred_at", since).limit(10000),
+    db.from("attendance").select("attendance_date,status").in("status", ["late", "absent"]).gte("attendance_date", since.slice(0, 10)).limit(10000),
+    db.from("patrol_runs").select("created_at").eq("status", "completed").gte("created_at", since).limit(10000),
+  ]);
+  if ([incidents, attendance, patrols].some((x) => x.error)) throw new Error("Unable to collect operational data");
+  const series = [
+    { label: "Incidents per day", days: bucketDaily((incidents.data ?? []).map((r: { occurred_at: string }) => r.occurred_at), windowDays) },
+    { label: "Late or absent attendance per day", days: bucketDaily((attendance.data ?? []).map((r: { attendance_date: string }) => r.attendance_date), windowDays) },
+    { label: "Completed patrols per day", days: bucketDaily((patrols.data ?? []).map((r: { created_at: string }) => r.created_at), windowDays) },
+  ];
+  return { anomalies: series.map((x) => detectAnomaly(x)).filter((x): x is Anomaly => x !== null), windowDays };
+}
+
 /* ---- Copilot tools: read-only, executed with the caller's JWT so RLS applies ---- */
-const tools = [
-  { name: "get_overview", description: "Headline operational counts: active sites and staff, on duty today, open and critical incidents, compliance exceptions, attendance exceptions, uncovered shifts in the next 48 hours, unstaffed sites, pending leave.", strict: true, input_schema: { type: "object", properties: {}, additionalProperties: false } },
-  { name: "list_open_incidents", description: "Open, under-review and escalated incidents, newest first.", strict: true, input_schema: { type: "object", properties: { severity: { type: "string", enum: ["any", "low", "medium", "high", "critical"] }, limit: { type: "integer", minimum: 1, maximum: 25 } }, required: ["severity", "limit"], additionalProperties: false } },
-  { name: "list_compliance_exceptions", description: "Compliance items that are expired or expiring soon, earliest expiry first.", strict: true, input_schema: { type: "object", properties: { limit: { type: "integer", minimum: 1, maximum: 25 } }, required: ["limit"], additionalProperties: false } },
-  { name: "list_upcoming_shifts", description: "Shifts starting within the next N hours with required versus assigned staff and site name.", strict: true, input_schema: { type: "object", properties: { hours: { type: "integer", minimum: 1, maximum: 168 } }, required: ["hours"], additionalProperties: false } },
-  { name: "list_attendance_exceptions", description: "Late or absent attendance records in the last N days (employee numbers only, no names).", strict: true, input_schema: { type: "object", properties: { days: { type: "integer", minimum: 1, maximum: 30 } }, required: ["days"], additionalProperties: false } },
-  { name: "list_pending_leave", description: "Leave requests awaiting a decision (employee numbers only).", strict: true, input_schema: { type: "object", properties: {}, additionalProperties: false } },
+const tools: Anthropic.Beta.BetaTool[] = [
+  { name: "get_overview", description: "Headline operational counts: active sites and staff, on duty today, open and critical incidents, compliance exceptions, attendance exceptions, uncovered shifts in the next 48 hours, unstaffed sites, pending leave.", strict: true, input_schema: { type: "object" as const, properties: {}, additionalProperties: false } },
+  { name: "list_open_incidents", description: "Open, under-review and escalated incidents, newest first.", strict: true, input_schema: { type: "object" as const, properties: { severity: { type: "string", enum: ["any", "low", "medium", "high", "critical"] }, limit: { type: "integer", minimum: 1, maximum: 25 } }, required: ["severity", "limit"], additionalProperties: false } },
+  { name: "list_compliance_exceptions", description: "Compliance items that are expired or expiring soon, earliest expiry first.", strict: true, input_schema: { type: "object" as const, properties: { limit: { type: "integer", minimum: 1, maximum: 25 } }, required: ["limit"], additionalProperties: false } },
+  { name: "list_upcoming_shifts", description: "Shifts starting within the next N hours with required versus assigned staff and site name.", strict: true, input_schema: { type: "object" as const, properties: { hours: { type: "integer", minimum: 1, maximum: 168 } }, required: ["hours"], additionalProperties: false } },
+  { name: "list_attendance_exceptions", description: "Late or absent attendance records in the last N days (employee numbers only, no names).", strict: true, input_schema: { type: "object" as const, properties: { days: { type: "integer", minimum: 1, maximum: 30 } }, required: ["days"], additionalProperties: false } },
+  { name: "list_pending_leave", description: "Leave requests awaiting a decision (employee numbers only).", strict: true, input_schema: { type: "object" as const, properties: {}, additionalProperties: false } },
 ];
 
 async function runTool(db: Db, name: string, input: Record<string, unknown>): Promise<unknown> {
@@ -166,6 +217,59 @@ Deno.serve(async (req) => {
     }).select("id,briefing_date,status,headline,body,metrics,model_provider,model_name,created_at").single();
     if (error) return json({ error: "Unable to save briefing" }, 500);
     return json({ briefing: data });
+  }
+
+  /* ---------- AI-assisted reports ---------- */
+  if (body.action === "report") {
+    const input = parseReportInput(body);
+    if ("error" in input) return json({ error: input.error }, 400);
+    let data: ReportData;
+    try { data = await buildReportData(db, input.reportType, input.days); } catch { return json({ error: "Unable to collect operational data" }, 500); }
+    let headline = ""; let md = ""; let provider = "rules"; let model = "vimba-report-rules-v1";
+    if (client) {
+      try {
+        // deno-lint-ignore no-explicit-any
+        const res: any = await client.beta.messages.create({
+          model: MODEL, max_tokens: 6000, betas: BETAS, fallbacks: "default", output_config: { effort: "low" },
+          system: REPORT_SYSTEM_PROMPT,
+          messages: [{ role: "user", content: `Report type: ${input.reportType}\nData (JSON):\n` + JSON.stringify(data) }],
+        });
+        const text = res.stop_reason === "refusal" ? "" : textOf(res.content);
+        if (text) { md = text; provider = "anthropic"; model = res.model ?? MODEL; headline = ruleBasedReport(data).headline; }
+      } catch (e) { console.error("report provider error", e instanceof Error ? e.message : e); }
+    }
+    if (!md) { const r = ruleBasedReport(data); headline = r.headline; md = r.body; }
+    const { data: row, error } = await db.from("ai_briefings").insert({
+      tenant_id: profile.tenant_id, kind: "report", report_type: input.reportType, period_start: data.periodStart, period_end: data.periodEnd,
+      briefing_date: data.periodEnd, status: "draft", headline, body: md, metrics: { incidents: data.incidents.total, compliance: data.compliance.exceptions.length, patrols: data.patrols.completed },
+      model_provider: provider, model_name: model, generated_by: userId,
+    }).select("id,kind,report_type,period_start,period_end,briefing_date,status,headline,body,metrics,model_provider,model_name,created_at").single();
+    if (error) return json({ error: "Unable to save report" }, 500);
+    return json({ briefing: row });
+  }
+
+  /* ---------- Trend / anomaly detection (statistical, explainable) ---------- */
+  if (body.action === "anomalies") {
+    let result: { anomalies: Anomaly[]; windowDays: number };
+    try { result = await detectAnomalies(db); } catch { return json({ error: "Unable to collect operational data" }, 500); }
+    const { data: run, error: runError } = await db.from("ai_analysis_runs").insert({
+      tenant_id: profile.tenant_id, requested_by: userId, analysis_type: "anomaly", status: "completed", completed_at: new Date().toISOString(),
+      model_provider: "vimba", model_name: "vimba-zscore-v1", input_scope: { windowDays: result.windowDays }, output_summary: { anomalies: result.anomalies.length },
+    }).select("id").single();
+    if (runError || !run) return json({ error: "Unable to record the analysis" }, 500);
+    let stored: unknown[] = [];
+    if (result.anomalies.length) {
+      const { data: ins, error: insError } = await db.from("ai_insights").insert(result.anomalies.map((a) => ({
+        tenant_id: profile.tenant_id, analysis_run_id: run.id, generated_by: userId, insight_type: a.direction === "up" ? "anomaly" : "trend",
+        severity: a.severity, title: `${a.label}: ${a.direction === "up" ? "unusual increase" : "unusual decrease"}`, summary: a.summary,
+        rationale: `Last 7 days compared with the preceding ${result.windowDays - 7} days; z-score ${a.zScore} (threshold 2).`, confidence: Math.min(0.99, Math.abs(a.zScore) / 6),
+        evidence: [{ metric: "recent_mean", value: a.recent }, { metric: "baseline_mean", value: a.baselineMean }, { metric: "baseline_std", value: a.baselineStd }, { metric: "z_score", value: a.zScore }],
+        recommended_actions: a.direction === "up" ? ["Review the underlying records for this period", "Check for a single site or shift driving the change", "Assign an owner to investigate"] : ["Confirm records are being captured correctly", "Check whether staffing or schedules changed"],
+      }))).select("id,insight_type,severity,title,summary,rationale,confidence,evidence,recommended_actions,created_at");
+      if (insError) return json({ error: "Unable to store results" }, 500);
+      stored = ins ?? [];
+    }
+    return json({ runId: run.id, provider: "vimba", model: "vimba-zscore-v1", insights: stored, checked: 3 });
   }
 
   /* ---------- Copilot chat ---------- */
