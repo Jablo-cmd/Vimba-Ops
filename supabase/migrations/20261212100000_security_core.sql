@@ -363,7 +363,7 @@ create policy vimba_documents_select on storage.objects for select to authentica
   bucket_id='vimba-private-documents' and (select private.can_access_tenant(private.storage_tenant(name))) and (select private.is_internal()));
 create policy vimba_documents_insert on storage.objects for insert to authenticated with check (
   bucket_id='vimba-private-documents' and (select private.can_access_tenant(private.storage_tenant(name)))
-  and ((select private.is_internal()) or ((select private.has_any_role('guard')) and (storage.foldername(name))[2]='incidents')));
+  and ((select private.is_internal()) or ((select private.has_any_role('guard')) and (storage.foldername(name))[2] in ('incidents','patrols'))));
 create policy vimba_documents_update on storage.objects for update to authenticated
   using (bucket_id='vimba-private-documents' and (select private.can_access_tenant(private.storage_tenant(name))) and (select private.has_any_role('platform_owner','super_administrator','administrator','hr','compliance')))
   with check (bucket_id='vimba-private-documents' and (select private.can_access_tenant(private.storage_tenant(name))) and (select private.has_any_role('platform_owner','super_administrator','administrator','hr','compliance')));

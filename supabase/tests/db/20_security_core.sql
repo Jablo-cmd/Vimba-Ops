@@ -123,6 +123,7 @@ select t.expect('admin can upload to own tenant folder','adminA',format($$insert
 select t.expect('admin cannot upload into another tenant folder','adminA',format($$insert into storage.objects(bucket_id,name) values ('vimba-private-documents','%s/employees/doc.pdf')$$,t.uid('tenantB')),'err');
 select t.expect('malformed folder name denied','adminA',$$insert into storage.objects(bucket_id,name) values ('vimba-private-documents','not-a-uuid/doc.pdf')$$,'err');
 select t.expect('guard can upload incident evidence in own tenant','guardA',format($$insert into storage.objects(bucket_id,name) values ('vimba-private-documents','%s/incidents/%s/photo.png')$$,t.uid('tenantA'),t.uid('incA1')),'rows=1');
+select t.expect('guard can upload patrol evidence in own tenant','guardA',format($$insert into storage.objects(bucket_id,name) values ('vimba-private-documents','%s/patrols/%s/scan.png')$$,t.uid('tenantA'),t.uid('incA1')),'rows=1');
 select t.expect('guard cannot upload to employee documents','guardA',format($$insert into storage.objects(bucket_id,name) values ('vimba-private-documents','%s/employees/x.pdf')$$,t.uid('tenantA')),'err');
 select t.expect('client cannot read documents','clientUserA1',$$select * from storage.objects where bucket_id='vimba-private-documents'$$,'rows=0');
 select t.expect('guard cannot read documents','guardA',$$select * from storage.objects where bucket_id='vimba-private-documents'$$,'rows=0');
