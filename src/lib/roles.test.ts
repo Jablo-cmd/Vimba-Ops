@@ -1,10 +1,20 @@
-import {describe,it,expect} from "vitest";
-import {ROLES,canAccess,canAccessPath,navigationAccess} from "./roles";
+import shell from "../components/AppShell.tsx?raw";
+import {describe,expect,it} from "vitest";
+import {canAccessPath,can,ROLES} from "./roles";
 
-describe("role access matrix",()=>{
-  it("defines a complete label/access role set",()=>expect(Object.keys(navigationAccess).length).toBeGreaterThan(1));
-  it("denies unknown or empty roles",()=>{expect(canAccess(undefined,["guard"])).toBe(false);expect(canAccess("unknown" as never,["guard"])).toBe(false)});
-  it("keeps client users out of workforce administration",()=>expect(canAccessPath("client_user","/workforce")).toBe(false));
-  it("allows guards to use field operations but not client administration",()=>{expect(canAccessPath("guard","/patrols")).toBe(true);expect(canAccessPath("guard","/clients")).toBe(false)});
-  it("covers every declared role on the overview route",()=>ROLES.forEach(role=>expect(canAccessPath(role,"/")).toBe(true)));
+describe("route and capability map",()=>{
+  const navPaths=[...shell.matchAll(/\["(\/[a-z/-]*)","[^"]+",[A-Za-z0-9]+\]/g)].map(m=>m[1]!);
+  it("every navigation entry has an explicit role boundary",()=>{
+    expect(navPaths.length).toBeGreaterThan(20);
+    for(const p of navPaths)expect(ROLES.some(r=>canAccessPath(r,p)),p).toBe(true);
+  });
+  it("sensitive pages exclude guards and client users",()=>{
+    for(const p of ["/users","/audit","/workforce","/roster","/contracts"])for(const r of ["guard","client_user","client_administrator"] as const)expect(canAccessPath(r,p),`${r} ${p}`).toBe(false);
+  });
+  it("only HR/admin roles can reach user administration",()=>{
+    expect(ROLES.filter(r=>canAccessPath(r,"/users"))).toEqual(["platform_owner","super_administrator","administrator","hr"]);
+  });
+  it("guards can report incidents but not close them",()=>{
+    expect(can("guard","reportIncident")).toBe(true);expect(can("guard","closeIncidents")).toBe(false);expect(can("site_supervisor","closeIncidents")).toBe(false);
+  });
 });

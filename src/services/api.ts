@@ -102,25 +102,6 @@ function boundedText(value:string,max:number,label:string){const trimmed=value.t
 
 function isISODate(value:string){if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;const date=new Date(value+"T00:00:00Z");return !Number.isNaN(date.getTime())&&date.toISOString().slice(0,10)===value;}
 
-export async function clockIn(){
-  const profile=await getMyProfile();
-  const employee_id=profile?.employee_id;
-  const tenant_id=profile?.tenant_id;
-  if(!employee_id||!tenant_id)throw new Error("Your account is not linked to an active tenant employee record.");
-  const{data:existing,error:existingError}=await requireSupabase().from("attendance").select("id").eq("employee_id",employee_id).eq("attendance_date",todayISO()).limit(1);
-  if(existingError)throw existingError;
-  if(existing?.length)throw new Error("Attendance already recorded for today.");
-  const{data,error}=await requireSupabase().from("attendance").insert({
-    tenant_id,
-    employee_id,
-    attendance_date:todayISO(),
-    clock_in:new Date().toISOString(),
-    status:"on_duty",
-  }).select("id,employee_id,attendance_date,clock_in,status").single();
-  if(error)throw error;
-  return data;
-}
-
 export async function createIncident(input:{title:string;description:string;severity:"low"|"medium"|"high"|"critical"}){
   const title=boundedText(input.title,MAX_TITLE_LENGTH,"Incident title");
   const description=boundedText(input.description,MAX_DESCRIPTION_LENGTH,"Incident description");

@@ -15,7 +15,6 @@ function response(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
 }
 
-function clamp(n: number) { return Math.max(0, Math.min(1, n)); }
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -69,6 +68,11 @@ Deno.serve(async (req) => {
   const queryError = [sites, employees, attendance, incidents, compliance, shifts, patrols].find((x) => x.error)?.error;
   if (queryError) return response({ error: "Unable to collect operational data" }, 500);
 
+  // Refuse rather than silently analyse a truncated sample: counts from a clipped dataset would look authoritative but be wrong.
+  const limits: Array<[string, number, number]> = [["sites", sites.data?.length ?? 0, 500], ["employees", employees.data?.length ?? 0, 1000], ["attendance", attendance.data?.length ?? 0, 2000], ["incidents", incidents.data?.length ?? 0, 1000], ["compliance_items", compliance.data?.length ?? 0, 1000], ["shifts", shifts.data?.length ?? 0, 1000], ["patrol_runs", patrols.data?.length ?? 0, 1000]];
+  const clipped = limits.filter(([, n, max]) => n >= max).map(([name]) => name);
+  if (clipped.length) return response({ error: `Dataset too large for rule-based analysis (${clipped.join(", ")}). No insight was generated; use the Reports page for exact figures.` }, 422);
+
   const siteRows = sites.data ?? [];
   const employeeRows = employees.data ?? [];
   const attendanceRows = attendance.data ?? [];
@@ -99,11 +103,12 @@ Deno.serve(async (req) => {
   ];
 
   const insights: Array<Record<string, unknown>> = [];
-  const add = (insight_type: string, severity: string, title: string, summary: string, rationale: string, confidence: number, recommended_actions: string[], extraEvidence: unknown[] = []) => {
+  const add = (insight_type: string, severity: string, title: string, summary: string, rationale: string, _legacyWeight: number, recommended_actions: string[], extraEvidence: unknown[] = []) => {
     insights.push({
       tenant_id: profile.tenant_id,
       insight_type, severity, title, summary, rationale,
-      confidence: clamp(confidence),
+      // Rule-based output has no calibrated probability; storing a made-up number would mislead. Null is shown as no confidence value.
+      confidence: null,
       evidence: [...evidence, ...extraEvidence],
       recommended_actions,
       generated_by: userData.user.id,
