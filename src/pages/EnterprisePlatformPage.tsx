@@ -13,22 +13,16 @@ const ICONS:Record<PlatformModule,typeof Activity>={
 
 function ModuleView({module,snapshot}:{module:PlatformModule;snapshot:PlatformSnapshot}) {
   const signal=derivePlatformSignals(snapshot);
-  const readiness=moduleReadiness(module,snapshot);
+  const readiness=moduleReadiness(module);
   const Icon=ICONS[module];
-  const cards = module==="digital-twin"
-    ? [["Active workforce",signal.activeEmployees],["Staffed sites",signal.staffedSites],["Open incidents",signal.openIncidents],["Compliance exceptions",signal.complianceExceptions],["Patrol routes",signal.patrolRoutes],["Operational pressure",signal.operationalPressure+"%"]]
-    : module==="workforce-intelligence"
-    ? [["Active employees",signal.activeEmployees],["Attendance exceptions",signal.attendanceExceptions],["Staffed sites",signal.staffedSites],["Unstaffed sites",signal.unstaffedSites]]
-    : module==="intelligent-rostering"
-    ? [["Active shifts",signal.activeShifts],["Uncovered shifts",signal.uncoveredShifts],["Active workforce",signal.activeEmployees],["Staffed sites",signal.staffedSites]]
-    : [["Operational signals",readiness.signalCount],["Current data points",readiness.dataPoints],["Open incidents",signal.openIncidents],["Compliance exceptions",signal.complianceExceptions]];
+  const cards:[string,number|null][]=[["Active sites",signal.activeSites],["Active employees",signal.activeEmployees],["On duty now",signal.onDuty],["Open incidents",signal.openIncidents],["Compliance exceptions",signal.complianceExceptions],["Attendance exceptions",signal.attendanceExceptions],["Understaffed future shifts",signal.understaffedFutureShifts]];
   return <div className="space-y-6">
     <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
       <div><div className="flex items-center gap-2 text-sm font-semibold text-cyan-700"><Icon size={18}/>{PLATFORM_MODULES[module].label}</div><h2 className="mt-1 text-3xl font-bold">{PLATFORM_MODULES[module].label}</h2><p className="mt-2 max-w-3xl text-sm leading-6 text-slate-500">{PLATFORM_MODULES[module].description}</p></div>
-      <span className={"rounded-full px-3 py-1 text-xs font-bold "+(readiness.level==="live-code"?"bg-emerald-50 text-emerald-700":"bg-amber-50 text-amber-700")}>{readiness.level}</span>
+      <span className={"rounded-full px-3 py-1 text-xs font-bold "+(readiness.status==="counts"?"bg-slate-100 text-slate-700":"bg-amber-50 text-amber-700")}>{readiness.status==="counts"?"Counts only":"Not yet built"}</span>
     </div>
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{cards.map(([label,value])=><Card key={String(label)} className="p-5"><p className="text-xs font-bold uppercase tracking-wider text-slate-400">{label}</p><p className="mt-2 text-3xl font-bold">{value}</p></Card>)}</div>
-    <Card className="p-5"><h3 className="font-bold">Enterprise control plane</h3><p className="mt-2 text-sm leading-6 text-slate-600">This surface consumes authenticated tenant-scoped operational data and keeps consequential actions behind explicit workflows. Database persistence, RLS policies, device trust and external integrations are reconciled in the dedicated runtime phase rather than being simulated in the browser.</p><div className="mt-4 flex flex-wrap gap-2"><span className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold">Tenant boundary</span><span className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold">Explainable signals</span><span className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold">Human approval</span><span className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold">Audit-first</span></div></Card>
+    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{cards.map(([label,value])=><Card key={String(label)} className="p-5"><p className="text-xs font-bold uppercase tracking-wider text-slate-400">{label}</p><p className="mt-2 text-3xl font-bold">{value??"—"}</p></Card>)}</div>
+    <Card className="p-5"><h3 className="font-bold">What exists today</h3><p className="mt-2 text-sm leading-6 text-slate-600">{readiness.summary}</p><p className="mt-2 text-xs text-slate-400">Figures above are exact database counts for your organisation. They are not forecasts, scores or recommendations.</p></Card>
   </div>;
 }
 

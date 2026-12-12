@@ -1,21 +1,9 @@
-import {dashboardMetrics,listRows} from "./api";
-import type {DashboardMetrics} from "../types";
+import {fetchAll,getAnalytics,type Analytics} from "./operations";
 
 export type PlatformModule =
   | "digital-twin"|"workforce-intelligence"|"intelligent-rostering"|"case-management"
   | "sop-workflows"|"financial-intelligence"|"audit-security"|"automated-reporting"
   | "integrations"|"api-platform"|"marketplace"|"benchmarking";
-
-export type PlatformSnapshot = {
-  metrics: DashboardMetrics;
-  sites: Record<string,unknown>[];
-  employees: Record<string,unknown>[];
-  attendance: Record<string,unknown>[];
-  incidents: Record<string,unknown>[];
-  compliance: Record<string,unknown>[];
-  shifts: Record<string,unknown>[];
-  patrols: Record<string,unknown>[];
-};
 
 export const PLATFORM_MODULES: Record<PlatformModule,{label:string;description:string}> = {
   "digital-twin": {label:"Operational Digital Twin",description:"A live operational model linking workforce, sites, incidents, compliance, patrols and service pressure."},
@@ -32,46 +20,50 @@ export const PLATFORM_MODULES: Record<PlatformModule,{label:string;description:s
   "benchmarking": {label:"Benchmarking & Trends",description:"Historical baseline and tenant-scoped performance comparisons without exposing cross-tenant data."},
 };
 
+/**
+ * Honest implementation status per module. "counts" = shows database-calculated counts only, no analysis.
+ * "planned" = no working feature yet; the page says so. Nothing here is labelled "intelligent", "live" or "ready" unless it is.
+ */
+export type ImplementationStatus="counts"|"planned";
+export const IMPLEMENTATION_STATUS:Record<PlatformModule,{status:ImplementationStatus;summary:string}>={
+  "digital-twin":{status:"planned",summary:"No simulation or spatial model exists. Only the current counts below are real."},
+  "workforce-intelligence":{status:"counts",summary:"Counts from live records. No forecasting, fatigue or utilisation modelling."},
+  "intelligent-rostering":{status:"planned",summary:"Rostering rules (overlap, rest, leave, capacity) are enforced in the database on the Rostering page. There is no automatic roster generation or optimisation."},
+  "case-management":{status:"planned",summary:"Incident history and the Occurrence Book exist on the Incidents page. A separate case workflow does not exist."},
+  "sop-workflows":{status:"planned",summary:"Not implemented."},
+  "financial-intelligence":{status:"planned",summary:"Not implemented. No cost, rate or margin data is stored."},
+  "audit-security":{status:"counts",summary:"An append-only audit log exists in the database. There is no audit viewer in the app yet."},
+  "automated-reporting":{status:"planned",summary:"Reports are generated on demand from the Reports page. There is no scheduler or email delivery."},
+  "integrations":{status:"planned",summary:"Not implemented."},
+  "api-platform":{status:"planned",summary:"Not implemented."},
+  "marketplace":{status:"planned",summary:"Not implemented."},
+  "benchmarking":{status:"planned",summary:"Not implemented. No cross-period or cross-tenant comparison is performed."},
+};
+
+export type PlatformSnapshot={analytics:Analytics|null;understaffedShifts:number;sites:number};
 export async function platformSnapshot(): Promise<PlatformSnapshot> {
-  const [metrics,sites,employees,attendance,incidents,compliance,shifts,patrols] = await Promise.all([
-    dashboardMetrics(), listRows("sites"), listRows("employees"), listRows("attendance"),
-    listRows("incidents"), listRows("compliance_items"), listRows("shifts"), listRows("patrol_routes"),
+  const [analytics,coverage,sites]=await Promise.all([
+    getAnalytics(),
+    fetchAll<{is_understaffed:boolean}>((a,b)=>import("../lib/supabase").then(m=>m.requireSupabase().from("v_shift_coverage").select("is_understaffed").eq("is_future",true).eq("is_understaffed",true).range(a,b))),
+    fetchAll<{id:string}>((a,b)=>import("../lib/supabase").then(m=>m.requireSupabase().from("sites").select("id").eq("status","active").range(a,b))),
   ]);
-  return {metrics,sites,employees,attendance,incidents,compliance,shifts,patrols};
+  return {analytics,understaffedShifts:coverage.length,sites:sites.length};
 }
 
-const active = (v: unknown) => v === "active" || v === "on_duty";
-const openIncident = (v: unknown) => ["open","under_review","escalated"].includes(String(v));
-const exception = (v: unknown) => ["expired","expiring","late","absent"].includes(String(v));
-
+/** Counts only. Every value is a database count or null when unavailable; there is no composite or invented score. */
 export function derivePlatformSignals(snapshot: PlatformSnapshot) {
-  const activeEmployees = snapshot.employees.filter(x=>x.employment_status==="active").length;
-  const staffedSites = new Set(snapshot.employees.filter(x=>x.employment_status==="active" && x.site_id).map(x=>String(x.site_id))).size;
-  const openIncidents = snapshot.incidents.filter(x=>openIncident(x.status)).length;
-  const exceptions = snapshot.compliance.filter(x=>exception(x.status)).length;
-  const attendanceExceptions = snapshot.attendance.filter(x=>exception(x.status)).length;
-  const activeShifts = snapshot.shifts.filter(x=>active(x.status)).length;
-  const uncoveredShifts = snapshot.shifts.filter(x=>Number(x.required_staff??0)>0 && !active(x.status)).length;
+  const a=snapshot.analytics;
   return {
-    activeEmployees, staffedSites, unstaffedSites: Math.max(0,snapshot.sites.length-staffedSites),
-    openIncidents, complianceExceptions: exceptions, attendanceExceptions,
-    activeShifts, uncoveredShifts, patrolRoutes: snapshot.patrols.length,
-    operationalPressure: Math.min(100,openIncidents*12+exceptions*10+attendanceExceptions*5+uncoveredShifts*8),
+    activeSites:snapshot.sites,
+    activeEmployees:a?.active_employees??null,
+    onDuty:a?.on_duty_today??null,
+    openIncidents:a?.open_incidents??null,
+    complianceExceptions:a?.compliance_exceptions??null,
+    attendanceExceptions:a?.attendance_exceptions??null,
+    understaffedFutureShifts:snapshot.understaffedShifts,
   };
 }
 
-export function moduleReadiness(module: PlatformModule, snapshot: PlatformSnapshot) {
-  const s=derivePlatformSignals(snapshot);
-  const liveModules = new Set<PlatformModule>([
-    "digital-twin","workforce-intelligence","intelligent-rostering","audit-security","benchmarking",
-  ]);
-  const partial = new Set<PlatformModule>([
-    "case-management","sop-workflows","automated-reporting","financial-intelligence",
-    "integrations","api-platform","marketplace",
-  ]);
-  return {
-    level: liveModules.has(module) ? "live-code" : partial.has(module) ? "contract-ready" : "planned",
-    signalCount: Object.values(s).filter(v=>typeof v==="number").length,
-    dataPoints: snapshot.sites.length+snapshot.employees.length+snapshot.attendance.length+snapshot.incidents.length,
-  } as const;
+export function moduleReadiness(module: PlatformModule) {
+  return IMPLEMENTATION_STATUS[module];
 }
