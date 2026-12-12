@@ -1,33 +1,71 @@
 # Vimba Ops production deployment
 
 ## Required
-- Supabase project with the migration in supabase/migrations/ applied.
-- VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY configured in the deployment environment.
-- At least one tenant and a trusted administrator/platform-owner profile provisioned through a controlled admin process.
-- Authentication email settings, redirect URLs, SMTP and MFA policy configured for the production domain.
-- Private Storage bucket and tenant-scoped object policies configured before enabling document uploads.
+- Supabase project with every migration in `supabase/migrations/` applied (see "Database" below).
+- `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` configured as GitHub Actions secrets/variables used by `.github/workflows/pages.yml`.
+- A trusted platform-owner profile (see "Activating the first administrator").
+- Auth email settings, redirect URLs, SMTP and MFA policy configured for the production domain.
 
-## Security
-The browser uses only the Supabase publishable key. Service-role credentials are never required by the frontend. RLS is the final authorization boundary; route guards are only a UX layer.
+## Security model
+The browser only ever holds the Supabase publishable key. Service-role keys are never needed by the frontend. RLS is the final authorization boundary; route guards are UX only.
 
-New registrations are created as pending profiles. A trusted administrator must activate the account and assign its tenant and role. Public self-registration must never create privileged roles.
+New sign-ups are created as `pending` guards with no tenant and no access. An administrator activates them in **Users & Access**. Only a platform owner / super administrator can grant platform-level roles or move users between tenants, and nobody can change their own role, status or tenant (enforced by the `profiles_privilege_guard` trigger and covered by `supabase/tests/rls_regression.sql`).
 
-## CI
-GitHub Actions runs install, typecheck, lint, tests and production build. The verification workflow is manually triggerable.
+## Database
+Migrations are idempotent and ordered. Apply with the CLI:
 
-## External configuration
-Supabase project provisioning, SMTP/email, MFA, production DNS, notification providers and initial administrator provisioning require credentials or business decisions outside the repository.
-## Applying the latest migration and demo data
-- Apply `supabase/migrations/20260930090000_notification_workflows.sql` (notification triggers) with `supabase db push` or the dashboard SQL editor. It has not yet been run against a live project.
-- For presentations only, run `supabase/demo-seed.sql` against a non-production project, then link your admin profile to the demo tenant (instructions in the file header).
-- Email/SMS/push delivery reads from `public.notifications`; connect a provider with its own credentials outside the browser.
+```bash
+supabase link --project-ref <project-ref>
+supabase db push
+```
+
+Migrations added after the original hardening set:
+
+| File | Purpose |
+| --- | --- |
+| `20261209104403_vimba_ops_audit_tenant_default_storage.sql` | Audit triggers, tenant defaults, storage policies (already on production) |
+| `20261210000100_notification_workflows.sql` | Notification triggers for incidents, leave and assignments |
+| `20261210000200_ai_copilot_briefings.sql` | AI copilot conversations, briefings, quota |
+| `20261210000300_completion_pack.sql` | Closes the HR/administrator self-promotion hole, revokes all `anon` grants, patrol checkpoints + scans, documents register, client error log, AI report columns |
+
+The first two were applied to production earlier by SQL and are not recorded in `supabase_migrations.schema_migrations`; re-running them through `db push` is harmless because they are idempotent.
+
+## Activating the first administrator
+Run once in the Supabase SQL editor (runs as `postgres`, which the privilege guard allows). Replace the placeholders:
+
+```sql
+update public.profiles
+   set role = 'platform_owner', status = 'active', tenant_id = '<tenant-uuid>'
+ where user_id = (select id from auth.users where email = '<your-admin-email>');
+```
+
+Find the tenant id with `select id, name from public.tenants;`. After that, manage everyone else from **Users & Access**.
+
+## AI copilot, briefings, reports and anomaly detection
+```bash
+supabase functions deploy ai-copilot
+supabase secrets set ANTHROPIC_API_KEY=<key>      # optional: AI_MODEL (default claude-opus-5-5)
+```
+Redeploy after every change to `supabase/functions/ai-copilot` or `_shared`. Actions: `chat`, `briefing`, `report`, `anomalies`.
+
+- Without the key: briefings and reports use a deterministic rules-based writer, anomaly detection (statistical z-score) still works, and chat answers that the provider is not configured.
+- Data sent to the provider: aggregate counts, incident titles/severity/site names, compliance subject names and document types, shift/site names, employee numbers (no staff names). Review this against your privacy policy before enabling.
+- Copilot tools are read-only and run with the signed-in user's JWT, so RLS limits what any user can retrieve. Briefings/reports are saved as drafts; only managers approve or reject. Rate limit: 60 messages per user per hour.
+
+## Auth settings to enable in the dashboard
+- Leaked-password protection (Auth → Providers → Email → Password security). Currently reported as disabled by the Supabase security advisor; it is a dashboard setting, not a migration.
+- MFA for administrators, SMTP provider, Site URL and redirect URLs for the production domain.
+
+## CI and monitoring
+- `ci.yml`: typecheck, lint, security invariants, unit tests, build, Playwright e2e (mocked backend), `npm audit` (high), Deno type-check of both edge functions, and a Postgres 17 job that applies all migrations to an empty database and runs the RLS/security regression suite.
+- `uptime.yml`: every two hours requests the production site and fails (GitHub notifies the repository watchers) if it is down.
+- In-app: **System Health** (admin) shows database latency, client errors in the last 24 h, failed AI runs, pending users, expired compliance and the latest audit events. Browser errors are reported to `client_errors` (rate limited, PII-free). Purge old rows with `select private.purge_old_client_errors(30);`.
 
 ## End-to-end tests
-`npm run e2e` starts Vite with a mocked Supabase backend (no real credentials needed). First run: `npx playwright install chromium`.
+`npm run e2e` starts Vite against a mocked Supabase backend. First run: `npx playwright install chromium`.
 
-## AI copilot and daily briefing
-- Apply `supabase/migrations/20260930120000_ai_copilot_briefings.sql` and deploy the `ai-copilot` edge function (`supabase functions deploy ai-copilot`).
-- Set the secret `ANTHROPIC_API_KEY` on the function (`supabase secrets set ANTHROPIC_API_KEY=...`). Optional: `AI_MODEL` (default `claude-opus-5-5`).
-- Without the key, briefings fall back to a deterministic rules-based summary and the copilot reports that the provider is not configured.
-- Data sent to the provider: aggregate counts, incident titles/severity/site names, compliance subject names and document types, shift/site names, employee numbers (no staff names). Review this against your privacy policy before enabling.
-- Copilot tools are read-only and run with the signed-in user's JWT, so RLS limits what any user can retrieve. Briefings are saved as drafts; only managers can approve or reject.
+## Demo data
+`supabase/demo-seed.sql` is for presentations on a non-production project only. Never load it into production.
+
+## Backups and recovery
+See `docs/RECOVERY.md`.

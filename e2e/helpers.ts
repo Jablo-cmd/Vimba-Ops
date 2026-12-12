@@ -24,7 +24,7 @@ export async function mockBackend(page:Page,opts:{role?:string;db?:Record<string
     const table=m[1];
     const single=(req.headers().accept??"").includes("vnd.pgrst.object");
     if(req.method()==="GET"||req.method()==="HEAD"){
-      if(table==="profiles")return json(profile(opts.role??"administrator"));
+      if(table==="profiles"&&(single||url.searchParams.has("user_id")||!db.profiles))return json(single?profile(opts.role??"administrator"):[profile(opts.role??"administrator")]);
       const rows=db[table]??[];
       return json(single?rows[0]??null:rows,200,{"content-range":`0-${Math.max(rows.length-1,0)}/${rows.length}`});
     }

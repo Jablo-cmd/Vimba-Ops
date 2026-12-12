@@ -16,7 +16,7 @@ export default function HealthPage(){
   const tiles:[string,string|number][]=report?[["Database latency",report.dbLatencyMs+" ms"],["Client errors (24h)",report.errors24h],["AI failures (7d)",report.aiFailures7d],["Pending sign-ups",report.pendingUsers],["Expired compliance",report.expiredCompliance]]:[];
   return <div className="space-y-6">
     <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"><div><div className="flex items-center gap-2 text-sm font-semibold text-cyan-700"><Activity size={18}/>Administration</div><h2 className="text-3xl font-bold">System health</h2><p className="mt-2 text-sm text-slate-500">Live checks of the database connection, application errors and background AI jobs.</p></div>
-      <Button onClick={()=>void load()} disabled={loading} className="bg-white text-slate-800 ring-1 ring-slate-200"><RefreshCw size={16}/>Run check</Button></div>
+      <Button onClick={()=>void load()} disabled={loading} className="!bg-white !text-slate-800 ring-1 ring-slate-200 hover:!bg-slate-50"><RefreshCw size={16}/>Run check</Button></div>
     {error&&<ErrorState message={error} onRetry={()=>void load()}/>}
     {loading&&!report?<Card className="grid min-h-48 place-items-center"><Spinner/></Card>:report&&status&&<>
       <Card className="flex items-center gap-4 p-5"><span className={"rounded-full px-3 py-1.5 text-xs font-bold uppercase tracking-wider "+tone[status]}>{label[status]}</span><span className="text-xs text-slate-400">Checked {formatDateTime(report.checkedAt)}</span></Card>

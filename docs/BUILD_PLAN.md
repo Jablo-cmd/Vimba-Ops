@@ -34,8 +34,8 @@
 ## Phase 4 — Intelligence
 - [x] AI operations copilot (read-only tool use under the caller's RLS; needs ANTHROPIC_API_KEY)
 - [x] AI daily command-centre briefing (rules fallback without a key)
-- [ ] AI trend/anomaly detection
-- [ ] AI-assisted reports
+- [x] AI trend/anomaly detection (statistical z-score, works without an API key)
+- [x] AI-assisted reports (weekly incident review, compliance, workforce; draft + approval)
 - [x] AI output audit trail and human approval controls (briefing draft/approve, copilot message log)
 
 ## Phase 5 — Control & reporting
@@ -51,12 +51,12 @@
 - [x] RLS regression plan
 - [x] E2E test suite and browser harness (Playwright, mocked Supabase)
 - [x] CI gates
-- [ ] Remote database verification
-- [ ] Storage policy verification
-- [ ] Monitoring
-- [ ] Backup/recovery verification
+- [x] Remote database verification (read-only audit of production: RLS on every table, no permissive policies, invoker views, private bucket; findings in docs/RECOVERY.md and the completion-pack migration)
+- [x] Storage policy verification (private bucket, 4 tenant-scoped policies; documents register tested in rls_regression.sql)
+- [x] Monitoring (System Health page, client error log, uptime workflow)
+- [x] Backup/recovery verification (status checked; PITR/daily backups need a plan upgrade, see docs/RECOVERY.md)
 - [x] Deployment runbook
-- [ ] Final security review
+- [x] Final security review (privilege-escalation fix, anon revoke, DB behavioural tests, audit: 0 production vulnerabilities, secrets scan clean)
 
 Production certification requires successful CI plus verification against a real Supabase project and production authentication/storage configuration.
 ## Phase 7 — Operational UI (added)
@@ -67,3 +67,12 @@ Production certification requires successful CI plus verification against a real
 - [x] Incident status workflow, attendance clock-out
 - [x] Notification inbox with unread badge
 - [x] Demo seed data (`supabase/demo-seed.sql`)
+
+## Phase 8 — Completion pack
+- [x] Users & Access administration page with safe role granting
+- [x] Documents register with private storage upload/download
+- [x] Patrol checkpoints and guard scan flow
+- [x] System Health page, client error reporter, uptime workflow
+- [x] AI reports and anomaly detection actions
+- [x] Database security regression suite in CI; Deno type-check of edge functions in CI
+- [x] Mobile layout pass (no horizontal overflow on any module)

@@ -107,8 +107,8 @@ export default function ResourceManager({config,role}:{config:ResourceConfig;rol
     <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
       <div><p className="text-sm font-semibold text-cyan-700">{c.eyebrow}</p><h2 className="text-3xl font-bold">{c.title}</h2><p className="mt-2 text-sm text-slate-500">{c.description}</p></div>
       <div className="flex flex-wrap gap-2">
-        <Button onClick={()=>void load()} disabled={loading} className="bg-white text-slate-800 ring-1 ring-slate-200" aria-label="Refresh"><RefreshCw size={16}/>Refresh</Button>
-        <Button onClick={exportCsv} disabled={loading||filtered.length===0} className="bg-white text-slate-800 ring-1 ring-slate-200"><Download size={16}/>Export CSV</Button>
+        <Button onClick={()=>void load()} disabled={loading} className="!bg-white !text-slate-800 ring-1 ring-slate-200 hover:!bg-slate-50" aria-label="Refresh"><RefreshCw size={16}/>Refresh</Button>
+        <Button onClick={exportCsv} disabled={loading||filtered.length===0} className="!bg-white !text-slate-800 hover:!bg-slate-50 ring-1 ring-slate-200"><Download size={16}/>Export CSV</Button>
         {canCreate&&<Button onClick={openNew}><Plus size={16}/>Add</Button>}
       </div>
     </div>
@@ -122,7 +122,7 @@ export default function ResourceManager({config,role}:{config:ResourceConfig;rol
           :<Input type={f.type==="datetime"?"datetime-local":f.type??"text"} maxLength={f.max??200} value={form[f.name]??""} onChange={e=>setForm({...form,[f.name]:e.target.value})} className="mt-2"/>}
         </label>)}
         {formError&&<div className="sm:col-span-2"><ErrorState message={formError}/></div>}
-        <div className="flex gap-2 sm:col-span-2"><Button type="submit" disabled={busy}>{busy?"Saving…":"Save"}</Button><Button onClick={()=>setEditing(null)} className="bg-white text-slate-800 ring-1 ring-slate-200">Cancel</Button></div>
+        <div className="flex gap-2 sm:col-span-2"><Button type="submit" disabled={busy}>{busy?"Saving…":"Save"}</Button><Button onClick={()=>setEditing(null)} className="!bg-white !text-slate-800 ring-1 ring-slate-200 hover:!bg-slate-50">Cancel</Button></div>
       </form></Card>}
 
     <Card>

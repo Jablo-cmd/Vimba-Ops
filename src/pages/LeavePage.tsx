@@ -49,7 +49,7 @@ export default function LeavePage({profile}:{profile:Profile}){
 
   return <div className="space-y-6">
     <div><p className="text-sm font-semibold text-cyan-700">Workforce management</p><h2 className="text-3xl font-bold">Leave</h2></div>
-    <div className="grid gap-6 xl:grid-cols-[420px_1fr]">
+    <div className="grid grid-cols-1 gap-6 xl:grid-cols-[420px_minmax(0,1fr)]">
       {canRequest&&<Card className="p-5"><h3 className="font-bold">New request</h3><p className="mt-1 text-xs text-slate-500">Submitted for your linked employee record.</p>
         <form onSubmit={e=>void submit(e)} className="mt-5 space-y-4">
           <label className="block text-xs font-semibold">Leave type<Select required value={leaveTypeId} onChange={e=>setLeaveTypeId(e.target.value)} className="mt-2"><option value="">Select…</option>{types.map(t=><option key={t.value} value={t.value}>{t.label}</option>)}</Select></label>

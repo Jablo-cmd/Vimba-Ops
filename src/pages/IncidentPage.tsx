@@ -48,7 +48,7 @@ export default function IncidentPage({profile}:{profile:Profile}){
 
   return <div className="space-y-6">
     <div><p className="text-sm font-semibold text-cyan-700">Field operations</p><h2 className="text-3xl font-bold">Incidents / Occurrence Book</h2></div>
-    <div className="grid gap-6 xl:grid-cols-[420px_1fr]">
+    <div className="grid grid-cols-1 gap-6 xl:grid-cols-[420px_minmax(0,1fr)]">
       <Card className="p-5"><h3 className="font-bold">New occurrence</h3><form onSubmit={e=>void submit(e)} className="mt-5 space-y-4">
         <label className="block text-xs font-semibold">Title<Input required maxLength={200} value={title} onChange={e=>setTitle(e.target.value)} className="mt-2"/></label>
         <label className="block text-xs font-semibold">Severity<Select value={severity} onChange={e=>setSeverity(e.target.value as Severity)} className="mt-2"><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="critical">critical</option></Select></label>

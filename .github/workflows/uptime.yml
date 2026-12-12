@@ -1,0 +1,32 @@
+name: Vimba Ops Uptime
+on:
+  schedule:
+    - cron: "17 */2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Site responds
+        run: |
+          set -euo pipefail
+          url="https://vimbaops.aurisnexus.co.za/"
+          for i in 1 2 3; do
+            code=$(curl -s -o /tmp/body.html -w '%{http_code}' --max-time 20 "$url" || echo 000)
+            [ "$code" = "200" ] && break
+            sleep 15
+          done
+          echo "HTTP $code"
+          [ "$code" = "200" ]
+          grep -qi "vimba" /tmp/body.html
+      - name: Deep-link fallback (SPA 404.html) responds
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "https://vimbaops.aurisnexus.co.za/incidents" || echo 000)
+          echo "HTTP $code"
+          # GitHub Pages serves 404.html (a copy of index.html) with status 404 for deep links; either is a live site.
+          [ "$code" = "200" ] || [ "$code" = "404" ]
