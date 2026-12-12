@@ -21,4 +21,9 @@ for(const moduleName of enterpriseRoutes.map(x=>x==="api"?"api-platform":x)){
   if(!enterpriseService.includes('"'+moduleName+'"'))throw new Error("Missing enterprise module contract: "+moduleName);
 }
 
+// Honesty invariants: nothing may present an unbuilt module as live, or invent a calibrated confidence.
+if(/live-code/.test(enterpriseService))throw new Error("enterprisePlatform must not label modules as live-code");
+if(/confidence:\s*clamp\(/.test(aiFunction))throw new Error("ai-orchestrator must not fabricate confidence values");
+const apiSrc=await readFile("src/services/api.ts","utf8");
+if(/from\("attendance"\)\.insert/.test(apiSrc))throw new Error("Direct attendance inserts are forbidden; use the attendance_clock_in RPC");
 console.log("Code-first security and enterprise coverage invariants passed.");
