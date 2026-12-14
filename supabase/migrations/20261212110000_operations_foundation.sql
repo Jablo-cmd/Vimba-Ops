@@ -156,6 +156,44 @@ alter table public.patrol_runs add column if not exists missed_checkpoints integ
 alter table public.patrol_runs drop constraint if exists patrol_runs_status_check;
 alter table public.patrol_runs add constraint patrol_runs_status_check check (status in ('scheduled','in_progress','completed','completed_with_exceptions','abandoned','cancelled')) not valid;
 
+-- Evolve the legacy (untracked, live) patrol checkpoint shapes in place. Refuses to touch non-empty legacy tables.
+do $evolve$
+begin
+  if to_regclass('public.patrol_checkpoints') is not null
+     and exists (select 1 from information_schema.columns where table_schema='public' and table_name='patrol_checkpoints' and column_name='sequence') then
+    if exists (select 1 from public.patrol_checkpoints) or exists (select 1 from public.patrol_checkpoint_events) then
+      raise exception 'legacy patrol_checkpoints/patrol_checkpoint_events contain rows; migrate data manually before applying this migration';
+    end if;
+    alter table public.patrol_checkpoints rename column "sequence" to sequence_no;
+    alter table public.patrol_checkpoints alter column code drop not null;
+    alter table public.patrol_checkpoints
+      add column verification_type text not null default 'gps' check (verification_type in ('gps','qr')),
+      add column latitude numeric(9,6) check (latitude between -90 and 90),
+      add column longitude numeric(9,6) check (longitude between -180 and 180),
+      add column radius_m integer not null default 50 check (radius_m between 5 and 1000),
+      add column qr_secret_hash text,
+      add column expected_offset_minutes integer check (expected_offset_minutes >= 0),
+      add column grace_minutes integer not null default 10 check (grace_minutes >= 0),
+      add column mandatory boolean not null default true,
+      add constraint patrol_checkpoints_route_seq_uniq unique (route_id, sequence_no) deferrable initially deferred,
+      add constraint patrol_checkpoints_gps_needs_coords check (verification_type <> 'gps' or (latitude is not null and longitude is not null)),
+      add constraint patrol_checkpoints_qr_needs_hash check (verification_type <> 'qr' or qr_secret_hash is not null);
+    alter table public.patrol_checkpoint_events drop constraint if exists patrol_checkpoint_events_run_id_checkpoint_id_key;
+    alter table public.patrol_checkpoint_events drop constraint if exists patrol_checkpoint_events_method_check;
+    alter table public.patrol_checkpoint_events
+      add column client_event_id uuid not null default gen_random_uuid(),
+      add column observed_at timestamptz not null default now(),
+      add column received_at timestamptz not null default now(),
+      add column verification_method text not null default 'manual' check (verification_method in ('gps','qr','manual')),
+      add column verified boolean not null default false,
+      add column accuracy_m numeric(8,1), add column distance_m numeric(10,1),
+      add column evidence_path text, add column exception_reason text,
+      add column created_at timestamptz not null default now(),
+      add constraint patrol_events_client_event_uniq unique (tenant_id, client_event_id);
+    alter table public.patrol_checkpoint_events alter column client_event_id drop default;
+  end if;
+end $evolve$;
+
 create table if not exists public.patrol_checkpoints(
   id uuid primary key default gen_random_uuid(), tenant_id uuid not null references public.tenants(id) on delete restrict,
   route_id uuid not null references public.patrol_routes(id) on delete cascade,

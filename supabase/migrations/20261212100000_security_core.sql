@@ -254,6 +254,11 @@ create policy audit_select on public.audit_log for select to authenticated using
   ((tenant_id=(select private.current_tenant_id()) and (select private.has_any_role('administrator','compliance')))
    or (select private.is_platform())));
 revoke insert, update, delete, truncate on public.audit_log from authenticated, anon;
+-- Live grants gave API roles TRUNCATE/TRIGGER/REFERENCES on every table; PostgREST does not expose them but they are never needed.
+revoke truncate, trigger, references on all tables in schema public from anon, authenticated;
+do $$ begin
+  if to_regprocedure('private.is_guard()') is not null then revoke all on function private.is_guard() from public, anon; grant execute on function private.is_guard() to authenticated; end if;
+end $$;
 
 -- ---------------------------------------------------------------- 3. relational integrity across tenants
 create or replace function private.enforce_same_tenant() returns trigger
@@ -334,9 +339,12 @@ create trigger audit_log_no_truncate before truncate on public.audit_log for eac
 do $$ declare t text; begin
   for t in select c.table_name from information_schema.columns c join information_schema.tables x on x.table_schema=c.table_schema and x.table_name=c.table_name and x.table_type='BASE TABLE'
            where c.table_schema='public' and c.column_name='tenant_id' and c.table_name not in ('audit_log','notifications','ai_insights','ai_analysis_runs') loop
+    execute format('drop trigger if exists %I on public.%I', t||'_audit', t);  -- legacy duplicate (20261209104403): would double-log every change
     execute format('drop trigger if exists vimba_audit on public.%I', t);
     execute format('create trigger vimba_audit after insert or update or delete on public.%I for each row execute function private.audit_row_change()', t);
   end loop;
+  drop trigger if exists profiles_audit on public.profiles;
+  drop trigger if exists tenants_audit on public.tenants;
   drop trigger if exists vimba_audit on public.profiles;
   create trigger vimba_audit after insert or update or delete on public.profiles for each row execute function private.audit_row_change();
   drop trigger if exists vimba_audit on public.tenants;

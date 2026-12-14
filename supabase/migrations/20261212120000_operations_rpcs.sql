@@ -21,6 +21,11 @@ begin
   on conflict (tenant_id,counter_key) do update set value=public.tenant_counters.value+1 returning value into v;
   return v;
 end $$;
+-- Live project carries untracked notification triggers; this migration owns notifications now (avoids duplicate notifications).
+drop trigger if exists incident_notify on public.incidents;
+drop trigger if exists assignment_notify on public.shift_assignments;
+drop trigger if exists leave_notify on public.leave_requests;
+
 create or replace function private.haversine_m(lat1 numeric, lng1 numeric, lat2 numeric, lng2 numeric) returns numeric language sql immutable set search_path='' as $$
   select (2*6371000*asin(least(1,sqrt(power(sin(radians(lat2-lat1)/2),2)+cos(radians(lat1))*cos(radians(lat2))*power(sin(radians(lng2-lng1)/2),2)))))::numeric $$;
 create or replace function private.sha256hex(v text) returns text language sql immutable set search_path='' as $$ select encode(sha256(convert_to(v,'utf8')),'hex') $$;
@@ -724,3 +729,7 @@ do $$ declare r record; begin
     end if;
   end loop;
 end $$;
+
+-- Final privilege sweep: tables created after security_core inherit Supabase default privileges (ALL to API roles).
+revoke truncate, trigger, references on all tables in schema public from anon, authenticated;
+alter default privileges in schema public revoke truncate, trigger, references on tables from anon, authenticated;

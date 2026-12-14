@@ -8,7 +8,7 @@ psql -qX -d postgres -c "create database $DB" >/dev/null
 trap 'psql -qX -d postgres -c "drop database if exists $DB with (force)" >/dev/null' EXIT
 export PGOPTIONS='--client-min-messages=warning'
 psql -qX -v ON_ERROR_STOP=1 -d $DB -f supabase/tests/db/00_supabase_shim.sql >/dev/null
-for f in $(ls supabase/migrations/*.sql | grep -v "/20260925" | sort); do psql -qX -v ON_ERROR_STOP=1 -d $DB -f $f >/dev/null; done
+for f in $(ls supabase/migrations/*.sql  | sort); do psql -qX -v ON_ERROR_STOP=1 -d $DB -f $f >/dev/null; done
 psql -qX -v ON_ERROR_STOP=1 -d $DB >/dev/null <<'SQL'
 insert into public.tenants(id,name) values ('00000000-0000-0000-0000-0000000000a1','Race Co');
 insert into public.sites(id,tenant_id,name) values ('00000000-0000-0000-0000-0000000000b1','00000000-0000-0000-0000-0000000000a1','S');
